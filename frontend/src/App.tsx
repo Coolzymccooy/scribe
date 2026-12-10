@@ -1,85 +1,75 @@
+import { AnalyticsView } from './features/AnalyticsView';
+import { DashboardView } from './features/DashboardView';
+import { DetailsView } from './features/DetailsView';
+import { HelpView } from './features/HelpView';
+import { HomeView } from "./features/HomeView";
+import { IntegrationsView } from './features/IntegrationsView';
+import { RecorderView } from './features/RecorderView';
+import { SettingsView } from './features/SettingsView';
+import { TeamWorkspaceView } from './features/TeamWorkspaceView';
+import { FeatureDialog } from "./shell/FeatureDialog";
+import { Layout } from "./shell/Layout";
+import type { AccentMode } from "./types";
 // src/App.tsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React,{ useCallback,useEffect,useMemo,useRef,useState } from "react";
 
 
-import { MeetingType } from './types'; // <-- value import (enum used at runtime)
 import type {
-  ViewState,
-  MeetingNote,
-  TranscriptSegment,
-  ChatMessage,
-  Theme,
-  AISummary,
-  CalendarEvent,
-  AnalyticsPayload,
-  TeamMeeting,
+AISummary,
+AnalyticsPayload,
+CalendarEvent,
+ChatMessage,
+MeetingNote,
+TeamMeeting,
+Theme,
+TranscriptSegment,
+ViewState,
 } from './types';
+import { MeetingType } from './types'; // <-- value import (enum used at runtime)
+
 
 import {
-  MicIcon,
-  FolderIcon,
-  SettingsIcon,
-  FileTextIcon,
-  SearchIcon,
-  PlayIcon,
-  StopIcon,
-} from "./components/Icons";
-
-import {
-  getProcessingJob,
-  startProcessingJob,
-  type ProcessingJob,
-  generateEmailDraft,
-  generateAudioRecap,
-  askSupport,
+askSupport,
+generateAudioRecap,
+getProcessingJob,
+startProcessingJob,
+type ProcessingJob
 } from "./services/apiService";
 
-import { pushToSlack, pushToNotion } from "./services/integrationService";
 import {
-  createOrg,
-  getOrg,
-  joinOrg,
-  shareToOrg,
-  fetchOrgMeetings,
-  removeFromOrg,
-  updateOrgName,
-  refreshInviteCode,
-  findOrgByInviteCode,
-  subscribeToOrgMeetings,
+subscribeToOrgMeetings
 } from "./services/teamService";
 
 
-import {
-  saveAudioBlob,
-  getAudioBlob,
-  appendAudioChunk,
-  clearAudioChunks,
-  listUnfinishedSessions,
-  getAudioChunks,
-  saveRecapAudio,
-  getRecapAudio,
-  deleteRecapAudio,
-  saveTranscriptLocal,
-  getTranscriptLocal,
-} from "./services/storageService";
 import { useConnectivityMonitor } from "./hooks/useConnectivityMonitor";
 import {
-  saveMeetingToCloud,
-  saveAudioToCloud,
-  fetchMeetingsFromCloud,
-  getAudioFromCloud,
-  mergeMeetings,
-  batchSaveMeetingsToCloud,
-  subscribeToUserMeetings,
-  patchMeetingInCloud,
-  saveTranscriptToCloud,
-  getTranscriptFromCloud,
-  claimRecording,
-  refreshClaim,
+batchSaveMeetingsToCloud,
+claimRecording,
+fetchMeetingsFromCloud,
+getAudioFromCloud,
+getTranscriptFromCloud,
+mergeMeetings,
+patchMeetingInCloud,
+refreshClaim,
+saveAudioToCloud,
+saveMeetingToCloud,
+saveTranscriptToCloud,
+subscribeToUserMeetings,
 } from "./services/cloudSyncService";
 import { getDeviceId } from "./services/deviceId";
-import { effectiveStatus, isRetryableNow } from "./services/retryPolicy";
-import scribeAiLogo from "./assets/scribeai-logo.png";
+import { effectiveStatus,isRetryableNow } from "./services/retryPolicy";
+import {
+appendAudioChunk,
+clearAudioChunks,
+getAudioBlob,
+getAudioChunks,
+getRecapAudio,
+getTranscriptLocal,
+listUnfinishedSessions,
+saveAudioBlob,
+saveRecapAudio,
+saveTranscriptLocal
+} from "./services/storageService";
 
 /** -----------------------------
  * Small UI helpers
@@ -117,391 +107,7 @@ const parseRecoverySessionTimestamp = (sessionId: string): number => {
 };
 
 // ── Team Workspace View ──────────────────────────────────────────────────
-type TeamWorkspaceViewProps = {
-  firebaseUid?: string;
-  userEmail?: string;
-  meetings: any[];
-  showToast: (msg: string, type?: "success" | "info") => void;
-};
-
-const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
-  firebaseUid,
-  userEmail,
-  meetings,
-  showToast,
-}) => {
-  const [org, setOrg] = React.useState<any>(null);
-  const [teamMeetings, setTeamMeetings] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(false);
-  const [tab, setTab] = React.useState<"library" | "members" | "launch">("library");
-
-  // Create org form
-  const [newOrgName, setNewOrgName] = React.useState("");
-
-  // Join org form
-  const [inviteCodeInput, setInviteCodeInput] = React.useState("");
-
-  // Persist orgId locally so it survives page reload
-  const storedOrgId = React.useMemo(
-    () => localStorage.getItem("scribe_org_id") || "",
-    []
-  );
-
-  // Load org on mount if we have a stored orgId
-  React.useEffect(() => {
-    if (!storedOrgId) return;
-    setLoading(true);
-    getOrg(storedOrgId)
-      .then((o) => {
-        if (o) {
-          setOrg(o);
-          return fetchOrgMeetings(o.id);
-        }
-        return [];
-      })
-      .then(setTeamMeetings)
-      .catch(() => showToast("Could not load team data", "info"))
-      .finally(() => setLoading(false));
-  }, [storedOrgId]);
-
-  const handleCreateOrg = async () => {
-    if (!firebaseUid || !newOrgName.trim()) return;
-    setLoading(true);
-    try {
-      const newOrg = await createOrg(firebaseUid, userEmail || firebaseUid, newOrgName.trim());
-      localStorage.setItem("scribe_org_id", newOrg.id);
-      setOrg(newOrg);
-      showToast(`Org "${newOrg.name}" created!`);
-    } catch {
-      showToast("Could not create org", "info");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleJoinOrg = async () => {
-    if (!firebaseUid || !inviteCodeInput.trim()) return;
-    setLoading(true);
-    try {
-      // Look up invite code directly from Firestore — works even after server restarts
-      const entry = await findOrgByInviteCode(inviteCodeInput.trim());
-      if (!entry) { showToast("Invite code not found", "info"); setLoading(false); return; }
-      const foundOrg = await getOrg(entry.orgId);
-      if (!foundOrg) { showToast("Org not found in database", "info"); setLoading(false); return; }
-      const member = {
-        uid: firebaseUid,
-        email: userEmail || firebaseUid,
-        role: "viewer" as const,
-        joinedAt: new Date().toISOString(),
-      };
-      await joinOrg(entry.orgId, member);
-      const updatedOrg = await getOrg(entry.orgId);
-      localStorage.setItem("scribe_org_id", entry.orgId);
-      setOrg(updatedOrg);
-      setTeamMeetings(await fetchOrgMeetings(entry.orgId));
-      showToast(`Joined "${foundOrg.name}"!`);
-    } catch {
-      showToast("Join failed", "info");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleShareMeeting = async (meeting: any) => {
-    if (!org || !firebaseUid) return;
-    try {
-      await shareToOrg(org.id, firebaseUid, meeting);
-      const updated = await fetchOrgMeetings(org.id);
-      setTeamMeetings(updated);
-      showToast(`"${meeting.title}" shared to team`);
-    } catch {
-      showToast("Share failed", "info");
-    }
-  };
-
-  const handleCopyInviteLink = () => {
-    if (!org) return;
-    navigator.clipboard.writeText(org.inviteCode).then(
-      () => showToast(`Invite code copied: ${org.inviteCode}`),
-      () => showToast(org.inviteCode, "info")
-    );
-  };
-
-  const handleRefreshCode = async () => {
-    if (!org) return;
-    try {
-      const code = await refreshInviteCode(org.id);
-      setOrg({ ...org, inviteCode: code });
-      showToast("Invite code refreshed");
-    } catch {
-      showToast("Refresh failed", "info");
-    }
-  };
-
-  if (!firebaseUid) {
-    return (
-      <div className="max-w-2xl mx-auto mt-16 text-center space-y-4">
-        <p className="text-5xl">👥</p>
-        <h2 className="text-2xl font-black">Sign in to use Team Workspace</h2>
-        <p className="text-slate-500 text-sm">Team features require a ScribeAI account.</p>
-      </div>
-    );
-  }
-
-  // ── No org yet: create or join ──────────────────────────────────────────
-  if (!org) {
-    return (
-      <div className="max-w-3xl mx-auto space-y-8">
-        <header className="space-y-2">
-          <h1 className="font-tech-display text-5xl md:text-7xl font-black tracking-tight uppercase">Team.</h1>
-          <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">
-            Shared recordings · Members · Smart Launch
-          </p>
-        </header>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Create */}
-          <div className="p-8 rounded-[2.5rem] bg-violet-600/10 border border-violet-500/20 space-y-4 shadow-xl">
-            <h3 className="text-xl font-black tracking-tight">Create Workspace</h3>
-            <p className="text-sm text-slate-500">Start a new team and invite colleagues.</p>
-            <input value={newOrgName} onChange={e => setNewOrgName(e.target.value)}
-              placeholder="Team name (e.g. Acme Sales)"
-              className="w-full rounded-2xl px-4 py-3 bg-slate-100 dark:bg-white/5 border border-white/10 text-sm outline-none placeholder-slate-400 dark:text-white" />
-            <button onClick={handleCreateOrg} disabled={loading || !newOrgName.trim()}
-              className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50 transition-all">
-              {loading ? "Creating…" : "Create Workspace"}
-            </button>
-          </div>
-
-          {/* Join */}
-          <div className="p-8 rounded-[2.5rem] bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 space-y-4 shadow-xl">
-            <h3 className="text-xl font-black tracking-tight">Join a Workspace</h3>
-            <p className="text-sm text-slate-500">Enter the invite code your team admin shared.</p>
-            <input value={inviteCodeInput} onChange={e => setInviteCodeInput(e.target.value.toUpperCase())}
-              placeholder="8-character code (e.g. AB12CD34)"
-              className="w-full rounded-2xl px-4 py-3 bg-slate-100 dark:bg-white/5 border border-white/10 text-sm font-mono outline-none placeholder-slate-400 dark:text-white" />
-            <button onClick={handleJoinOrg} disabled={loading || !inviteCodeInput.trim()}
-              className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50 transition-all">
-              {loading ? "Joining…" : "Join Workspace"}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Inside an org ────────────────────────────────────────────────────────
-  const myRole = org.members.find((m: any) => m.uid === firebaseUid)?.role ?? "viewer";
-
-  return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-tech-display text-4xl md:text-6xl font-black tracking-tight uppercase">{org.name}</h1>
-          <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px] mt-1">
-            {org.members.length} member{org.members.length !== 1 ? "s" : ""} · Your role: <span className="text-violet-400">{myRole}</span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={handleCopyInviteLink}
-            className="px-4 py-2 rounded-xl bg-violet-600/10 border border-violet-500/30 text-violet-400 text-[10px] font-black uppercase tracking-widest hover:bg-violet-600/20 transition-all">
-            🔗 Copy Invite Code
-          </button>
-          {myRole === "owner" && (
-            <button onClick={handleRefreshCode}
-              className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-white/10 text-slate-500 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">
-              ↻ New Code
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2">
-        {(["library", "members", "launch"] as const).map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${tab === t ? "bg-violet-600 text-white" : "bg-white/5 border border-white/10 text-slate-400 hover:bg-white/10"}`}>
-            {t === "library" ? "📁 Shared Library" : t === "members" ? "👥 Members" : "🚀 Smart Launch"}
-          </button>
-        ))}
-      </div>
-
-      {/* Shared Library */}
-      {tab === "library" && (
-        <div className="space-y-4">
-          {/* Share a personal meeting */}
-          <div className="p-5 rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 space-y-3">
-            <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Share a Recording</p>
-            <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-1">
-              {meetings.filter(m => m.transcript.length > 0).map((m: any) => (
-                <button key={m.id} onClick={() => handleShareMeeting(m)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-tight text-slate-600 dark:text-slate-300 hover:bg-violet-500/10 hover:text-violet-400 transition-all truncate max-w-[200px]">
-                  {m.title}
-                </button>
-              ))}
-              {meetings.filter(m => m.transcript.length > 0).length === 0 && (
-                <p className="text-sm text-slate-500">No processed recordings yet.</p>
-              )}
-            </div>
-          </div>
-
-          {/* Shared recordings */}
-          <div className="space-y-3">
-            {teamMeetings.length === 0 && (
-              <div className="text-center py-12 text-slate-500 text-sm">No shared recordings yet — share one above!</div>
-            )}
-            {teamMeetings.map((m: any) => (
-              <div key={m.id} className="p-5 rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-black truncate">{m.title}</p>
-                  <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-0.5">Shared by {m.sharedBy === firebaseUid ? "you" : m.sharedBy.slice(0, 8) + "…"} · {m.transcript?.length ?? 0} segments</p>
-                </div>
-                {(myRole === "owner" || m.sharedBy === firebaseUid) && (
-                  <button onClick={() => removeFromOrg(org.id, m.id).then(() => setTeamMeetings(tm => tm.filter(x => x.id !== m.id)))}
-                    className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-red-400 px-3 py-1.5 rounded-lg border border-red-500/20 hover:border-red-500/50 transition-all shrink-0">
-                    Remove
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Members */}
-      {tab === "members" && (
-        <div className="space-y-3">
-          {org.members.map((m: any, i: number) => (
-            <div key={i} className="p-5 rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-black">{m.email}</p>
-                <p className="text-[9px] text-slate-500 uppercase tracking-widest mt-0.5">
-                  Joined {new Date(m.joinedAt).toLocaleDateString()}
-                </p>
-              </div>
-              <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${m.role === "owner" ? "bg-violet-600 text-white" : m.role === "admin" ? "bg-amber-500/20 text-amber-400" : "bg-slate-200 dark:bg-white/5 text-slate-500"}`}>
-                {m.role}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Smart Meeting Launch */}
-      {tab === "launch" && (
-        <div className="space-y-4">
-          <div className="p-8 rounded-[2.5rem] bg-gradient-to-br from-violet-600/20 to-purple-600/10 border border-violet-500/20 space-y-5 shadow-xl">
-            <div className="flex items-center gap-3">
-              <span className="text-4xl">🚀</span>
-              <div>
-                <h3 className="text-xl font-black tracking-tight">Smart Meeting Launch</h3>
-                <p className="text-[10px] text-violet-300 font-bold uppercase tracking-widest">Auto-record any meeting in 3 steps</p>
-              </div>
-            </div>
-
-            <ol className="space-y-4">
-              {[
-                { n: "1", icon: "📅", title: "Join your meeting", body: "Click your Google Meet / Zoom / Teams link to open the meeting in your browser." },
-                { n: "2", icon: "🎧", title: "Enable Share Meeting Audio", body: "Return to ScribeAI → Live Studio → click 'Share Meeting Audio'. Choose the meeting tab and tick 'Share audio'." },
-                { n: "3", icon: "⏺", title: "Click Record", body: "Hit the Record button. ScribeAI captures the full conversation. Stop when done — Gemini transcribes and summarises automatically." },
-              ].map(step => (
-                <li key={step.n} className="flex items-start gap-4 p-4 rounded-2xl bg-white/5 border border-white/10">
-                  <span className="w-8 h-8 rounded-xl bg-violet-600 flex items-center justify-center text-white font-black text-sm shrink-0">{step.n}</span>
-                  <div>
-                    <p className="font-black text-sm">{step.icon} {step.title}</p>
-                    <p className="text-xs text-slate-400 mt-0.5">{step.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20">
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1">💡 Pro tip</p>
-              <p className="text-xs text-slate-400">Works with <strong className="text-white">any browser tab meeting</strong> — Google Meet, Zoom web client, Teams web, Webex. No plugins needed. Chrome + Edge give the best system audio quality.</p>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
 // ── Integration push panel (Slack + Notion) ─────────────────────────
-const IntegrationPanel: React.FC<{ meeting: any }> = ({ meeting }) => {
-  const [slackOpen, setSlackOpen] = React.useState(false);
-  const [notionOpen, setNotionOpen] = React.useState(false);
-  const [slackWebhook, setSlackWebhook] = React.useState(() => localStorage.getItem("scribe_slack_webhook") || "");
-  const [notionToken, setNotionToken] = React.useState(() => localStorage.getItem("scribe_notion_token") || "");
-  const [notionDb, setNotionDb] = React.useState(() => localStorage.getItem("scribe_notion_db") || "");
-  const [pushStatus, setPushStatus] = React.useState<string | null>(null);
-
-  const handleSlackPush = async () => {
-    if (!slackWebhook) { setPushStatus("Enter a Slack webhook URL first"); return; }
-    localStorage.setItem("scribe_slack_webhook", slackWebhook);
-    setPushStatus("Pushing to Slack…");
-    const res = await pushToSlack(meeting, slackWebhook);
-    setPushStatus(res.ok ? "✓ Sent to Slack!" : `✕ ${res.error}`);
-    setTimeout(() => setPushStatus(null), 4000);
-  };
-
-  const handleNotionPush = async () => {
-    if (!notionToken || !notionDb) { setPushStatus("Enter Notion token + database ID"); return; }
-    localStorage.setItem("scribe_notion_token", notionToken);
-    localStorage.setItem("scribe_notion_db", notionDb);
-    setPushStatus("Pushing to Notion…");
-    const res = await pushToNotion(meeting, notionToken, notionDb);
-    setPushStatus(res.ok ? "✓ Page created!" : `✕ ${res.error}`);
-    setTimeout(() => setPushStatus(null), 4000);
-  };
-
-  return (
-    <div className="rounded-[2.5rem] bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 overflow-hidden shadow-lg">
-      <p className="px-6 pt-5 pb-2 text-[9px] font-black uppercase tracking-widest text-slate-500">Push to…</p>
-      {pushStatus && <p className="px-6 pb-2 text-[10px] font-semibold text-violet-400">{pushStatus}</p>}
-
-      {/* Slack */}
-      <button className="w-full px-6 py-3 text-left text-[11px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 hover:text-violet-500 dark:hover:text-white hover:bg-violet-50 dark:hover:bg-white/5 flex items-center justify-between transition-all"
-        onClick={() => setSlackOpen(o => !o)}>
-        <span>🔔 Slack</span><span className="text-slate-400">{slackOpen ? "▲" : "▼"}</span>
-      </button>
-      {slackOpen && (
-        <div className="px-6 pb-4 space-y-2">
-          <input type="url" placeholder="https://hooks.slack.com/…" value={slackWebhook}
-            onChange={e => setSlackWebhook(e.target.value)}
-            className="w-full text-[10px] bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 outline-none text-slate-700 dark:text-slate-200 placeholder-slate-400" />
-          <button onClick={handleSlackPush}
-            className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-black uppercase tracking-widest transition-all">
-            Send Notes
-          </button>
-        </div>
-      )}
-
-      {/* Notion */}
-      <button className="w-full px-6 py-3 text-left text-[11px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 hover:text-violet-500 dark:hover:text-white hover:bg-violet-50 dark:hover:bg-white/5 flex items-center justify-between transition-all"
-        onClick={() => setNotionOpen(o => !o)}>
-        <span>📝 Notion</span><span className="text-slate-400">{notionOpen ? "▲" : "▼"}</span>
-      </button>
-      {notionOpen && (
-        <div className="px-6 pb-4 space-y-2">
-          <input type="text" placeholder="Notion integration token" value={notionToken}
-            onChange={e => setNotionToken(e.target.value)}
-            className="w-full text-[10px] bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 outline-none text-slate-700 dark:text-slate-200 placeholder-slate-400" />
-          <input type="text" placeholder="Database ID (from Notion URL)" value={notionDb}
-            onChange={e => setNotionDb(e.target.value)}
-            className="w-full text-[10px] bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 outline-none text-slate-700 dark:text-slate-200 placeholder-slate-400" />
-          <button onClick={handleNotionPush}
-            className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-black uppercase tracking-widest transition-all">
-            Create Page
-          </button>
-        </div>
-      )}
-      <div className="h-2" />
-    </div>
-  );
-};
-
-
 const formatRecordedAt = (iso?: string) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -785,7 +391,7 @@ const PROCESSING_PHASES = [
   { key: "publish", label: "Publishing result", detail: "Saving your meeting note and opening details." },
 ] as const;
 
-type AccentMode = "standard" | "uk" | "nigerian" | "ghanaian" | "southafrican" | "kenyan";
+
 
 type PendingProcessingJob = {
   jobId: string;
@@ -830,14 +436,6 @@ const mapJobPhaseToUiPhase = (
   if (phase === "summarize") return "summarize";
   return "finalize";
 };
-
-type LandingArtDirection = "minimal" | "cinematic" | "enterprise";
-
-const LANDING_ART_DIRECTIONS: Array<{ id: LandingArtDirection; label: string }> = [
-  { id: "minimal", label: "Minimal Cyber" },
-  { id: "cinematic", label: "Bold Cinematic" },
-  { id: "enterprise", label: "Enterprise Premium" },
-];
 
 const getAnalyserLevel = (analyser: AnalyserNode | null) => {
   if (!analyser) return 0;
@@ -886,306 +484,6 @@ const buildMicAudioConstraints = (deviceId: string, rawCapture: boolean): MediaT
 });
 
 
-const SidebarItem: React.FC<{
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-  tooltip: string;
-}> = ({ icon, label, active, onClick, tooltip }) => (
-  <button
-    onClick={onClick}
-    className={`app-nav-item group relative w-full flex items-center gap-3 p-2.5 md:p-3 transition-all
-      ${active
-        ? "app-nav-item-active"
-        : ""
-      }`}
-  >
-    <div className="transition-transform group-hover:scale-110 shrink-0">{icon}</div>
-    <span className="font-tech-label font-black text-[9px] md:text-[10px] uppercase tracking-[0.18em] truncate">{label}</span>
-    <Tooltip text={tooltip} />
-  </button>
-);
-
-type LayoutProps = {
-  children: React.ReactNode;
-  view: ViewState;
-  setView: (v: ViewState) => void;
-  theme: Theme;
-  setTheme: (t: Theme) => void;
-  searchQuery: string;
-  setSearchQuery: (q: string) => void;
-  toast: { message: string; type: "success" | "info" } | null;
-  accountLabel?: string;
-  onSignOut?: () => void;
-  isAuthBusy?: boolean;
-};
-
-const Layout: React.FC<LayoutProps> = ({
-  children,
-  view,
-  setView,
-  theme,
-  setTheme,
-  searchQuery,
-  setSearchQuery,
-  toast,
-  accountLabel,
-  onSignOut,
-  isAuthBusy = false,
-}) => {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    // Tailwind dark mode uses `dark` class on <html>
-    const root = document.documentElement;
-    root.classList.toggle("dark", theme === "dark");
-  }, [theme]);
-
-  return (
-    <div className="machine-shell flex min-h-screen h-[100dvh] text-slate-100 font-sans overflow-hidden transition-colors duration-300">
-      <aside
-        className={`machine-sidebar fixed inset-y-0 left-0 w-48 sm:w-52 md:w-60 border-r backdrop-blur-3xl flex flex-col p-4 sm:p-5 md:p-6 space-y-6 sm:space-y-7 z-40 transition-transform lg:relative lg:translate-x-0
-          ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setView("landing");
-            setIsMobileMenuOpen(false);
-          }}
-          className="group flex items-center gap-3.5 cursor-pointer mb-3 text-left"
-          title="Go to landing page"
-          aria-label="Go to landing page"
-        >
-          <div className="min-w-0">
-            <img
-              src={scribeAiLogo}
-              alt="ScribeAI"
-              className="h-9 sm:h-10 w-auto object-contain transition-transform group-hover:scale-[1.02]"
-            />
-            <span className="font-tech-label text-[10px] sm:text-[11px] tracking-[0.08em] text-violet-300/90">ScribeAI</span>
-          </div>
-        </button>
-
-        <nav className="flex-1 space-y-1">
-          <SidebarItem
-            icon={<FolderIcon className="w-4 h-4" />}
-            label="Workspace"
-            active={view === "dashboard"}
-            onClick={() => {
-              setView("dashboard");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Manage your notes"
-          />
-          <SidebarItem
-            icon={<MicIcon className="w-4 h-4" />}
-            label="Live Studio"
-            active={view === "recorder"}
-            onClick={() => {
-              setView("recorder");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Start a recording"
-          />
-          <SidebarItem
-            icon={<FileTextIcon className="w-4 h-4" />}
-            label="Integrations"
-            active={view === "integrations"}
-            onClick={() => {
-              setView("integrations");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Connect tools"
-          />
-          <SidebarItem
-            icon={<div className="w-4.5 h-4.5 flex items-center justify-center font-bold text-xs">📊</div>}
-            label="Analytics"
-            active={view === "analytics"}
-            onClick={() => {
-              setView("analytics");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Insights"
-          />
-          <SidebarItem
-            icon={<div className="w-4.5 h-4.5 flex items-center justify-center font-bold text-xs">👥</div>}
-            label="Team"
-            active={view === "team"}
-            onClick={() => {
-              setView("team");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Team workspace"
-          />
-          <SidebarItem
-            icon={<div className="w-4.5 h-4.5 flex items-center justify-center font-bold text-xs">💡</div>}
-            label="Help Corner"
-            active={view === "help"}
-            onClick={() => {
-              setView("help");
-              setIsMobileMenuOpen(false);
-            }}
-            tooltip="Learn & support"
-          />
-        </nav>
-
-        <SidebarItem
-          icon={<SettingsIcon className="w-5 h-5" />}
-          label="Neural Config"
-          active={view === "settings"}
-          onClick={() => {
-            setView("settings");
-            setIsMobileMenuOpen(false);
-          }}
-          tooltip="Preferences"
-        />
-      </aside>
-
-      <main className="flex-1 flex flex-col min-w-0 z-10 overflow-hidden relative">
-        <header className="machine-topbar h-14 max-[360px]:h-12 sm:h-16 md:h-20 flex items-center justify-between px-3 max-[360px]:px-2 sm:px-4 md:px-8 border-b backdrop-blur-md">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              onClick={() => setIsMobileMenuOpen((s) => !s)}
-              className="lg:hidden p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
-            >
-              <div className="w-6 h-0.5 bg-current mb-1"></div>
-              <div className="w-6 h-0.5 bg-current mb-1"></div>
-              <div className="w-6 h-0.5 bg-current"></div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("landing")}
-              className="flex items-center gap-2 rounded-xl px-3 py-1.5 border border-violet-500/15 bg-violet-500/5 hover:bg-violet-500/10 transition"
-              title="Go to landing page"
-              aria-label="Go to landing page"
-            >
-              <span className="font-tech-label text-[10px] uppercase tracking-[0.12em] text-violet-200">Home</span>
-            </button>
-          </div>
-
-          <div className="flex-1 max-w-lg mx-4 relative hidden sm:block">
-            <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-600" />
-            <input
-              type="text"
-              placeholder="Search meetings, transcripts..."
-              className="machine-input w-full pl-11 pr-4 py-2.5 text-[10px] font-black uppercase tracking-[0.18em]
-                outline-none transition-all placeholder-slate-500"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 md:gap-4 shrink-0">
-            <div className="group relative">
-              <button
-                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                className={`p-2.5 rounded-full border transition-all
-                  ${theme === "dark"
-                    ? "bg-white/5 text-amber-400 border-white/10"
-                    : "app-cta border-sky-300/40"
-                  }`}
-              >
-                {theme === "dark" ? "☀️" : "🌙"}
-              </button>
-              <Tooltip text={`Switch to ${theme === "dark" ? "Light" : "Dark"} mode`} position="bottom" />
-            </div>
-
-            <div className="group relative hidden sm:block">
-              <button
-                onClick={() => setView("recorder")}
-                className="app-cta px-4 md:px-5 py-2.5 rounded-xl font-tech-label font-black text-[10px] uppercase tracking-[0.2em] transition-all"
-              >
-                Live Studio
-              </button>
-              <Tooltip text="Begin recording" position="bottom" />
-            </div>
-
-            {accountLabel && onSignOut && (
-              <div className="flex items-center gap-2 px-2 sm:px-2.5 py-1.5 rounded-xl border border-violet-500/15 bg-violet-950/40 text-white backdrop-blur-xl shadow-xl min-w-0 max-w-[12.5rem] sm:max-w-[15rem] md:max-w-[18rem]">
-                <div className="hidden md:block min-w-0 truncate text-[10px] font-black uppercase tracking-[0.14em] text-violet-200">
-                  {accountLabel}
-                </div>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  disabled={isAuthBusy}
-                  className="px-2.5 py-1.5 rounded-lg bg-white text-slate-900 text-[10px] font-black uppercase tracking-[0.12em] disabled:opacity-60 whitespace-nowrap"
-                >
-                  Sign out
-                </button>
-              </div>
-            )}
-          </div>
-        </header>
-
-        <div className="flex-1 overflow-y-auto p-3 max-[360px]:p-2.5 sm:p-4 md:p-6 lg:p-8">{children}</div>
-      </main>
-
-      {isMobileMenuOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 lg:hidden"
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-      )}
-
-      {toast && (
-        <div className="fixed bottom-4 right-4 px-5 py-2.5 rounded-xl app-panel text-slate-100 font-tech-label text-[10px] uppercase tracking-[0.2em] shadow-3xl z-50 flex items-center gap-3">
-          <div className="w-2 h-2 rounded-full bg-white animate-ping"></div>
-          <span>{toast.message}</span>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const NeuralVisualizer: React.FC<{ analyser: AnalyserNode | null }> = ({ analyser }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    if (!analyser || !canvasRef.current) return;
-
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const bufferLength = analyser.frequencyBinCount;
-    const dataArray = new Uint8Array(bufferLength);
-
-    const draw = () => {
-      requestAnimationFrame(draw);
-      analyser.getByteFrequencyData(dataArray);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      const centerX = canvas.width / 2;
-      const centerY = canvas.height / 2;
-      const baseRadius = 40;
-
-      ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-
-      for (let i = 0; i < 64; i++) {
-        const angle = (i / 64) * Math.PI * 2;
-        const frequencyValue = dataArray[i] / 255;
-        const radius = baseRadius + frequencyValue * 70;
-
-        // No custom palette: keep it simple
-        ctx.strokeStyle = "rgba(99, 102, 241, 0.85)";
-
-        ctx.beginPath();
-        ctx.moveTo(centerX + Math.cos(angle) * baseRadius, centerY + Math.sin(angle) * baseRadius);
-        ctx.lineTo(centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius);
-        ctx.stroke();
-      }
-    };
-
-    draw();
-  }, [analyser]);
-
-  return <canvas ref={canvasRef} width={260} height={260} className="w-[180px] h-[180px] md:w-[260px] md:h-[260px]" />;
-};
-
 /** -----------------------------
  * App
  * ------------------------------ */
@@ -1194,12 +492,12 @@ const HELP_ARTICLES: Record<string, { title: string; content: string }> = {
   "How does IndexedDB work?": {
     title: "Secure Local Storage (IndexedDB)",
     content:
-      "ScribeAI stores meeting data locally in your browser using IndexedDB. That means your audio blobs and notes stay on-device by default, and you decide what gets synced.",
+      "ScribeAI saves audio locally in IndexedDB and attempts automatic cloud upload for signed-in recordings. Processing sends audio to the configured server. Local save, cloud upload and processing can fail independently.",
   },
   "Data encryption methods": {
     title: "Encryption",
     content:
-      "Sensitive data can be kept local-first. If you later add cloud sync, encrypt at rest and in transit, and never ship API keys to the client.",
+      "Record only with appropriate consent. This interface does not verify encryption or compliance. Signed-in recordings attempt automatic cloud upload; check the individual recording status.",
   },
   "Exporting my audio": {
     title: "Exporting Audio",
@@ -1223,37 +521,6 @@ const HELP_ARTICLES: Record<string, { title: string; content: string }> = {
   },
 };
 
-const MOCK_SEED: MeetingNote[] = [
-  {
-    id: "seed-0",
-    title: "Workspace Onboarding",
-    date: new Date().toISOString(),
-    duration: 320,
-    type: MeetingType.STAND_UP,
-    transcript: [
-      {
-        id: "t1",
-        startTime: 0,
-        endTime: 5,
-        speaker: "System",
-        text: "Initializing local neural thread. Privacy protocols engaged.",
-      },
-    ],
-    summary: {
-      executiveSummary: ["Workspace initialized successfully.", "Local encryption active."],
-      actionItems: ["Record your first session"],
-      decisions: ["Store data locally"],
-      openQuestions: [],
-    },
-    tags: ["Onboarding"],
-    accentPreference: "standard",
-    chatHistory: [],
-    syncStatus: "local",
-  },
-];
-
-
-
 type AppProps = {
   accountLabel?: string;
   onSignOut?: () => void;
@@ -1266,30 +533,22 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
 
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("scribeai_theme");
-    return saved === "light" ? "light" : "dark";
-  });
-  const [landingArtDirection, setLandingArtDirection] = useState<LandingArtDirection>(() => {
-    const saved = localStorage.getItem("scribe_landing_art_direction");
-    if (saved === "minimal" || saved === "cinematic" || saved === "enterprise") return saved;
-    return "enterprise";
+    return saved === "dark" ? "dark" : "light";
   });
 
   useEffect(() => {
     localStorage.setItem("scribeai_theme", theme);
   }, [theme]);
 
-  useEffect(() => {
-    localStorage.setItem("scribe_landing_art_direction", landingArtDirection);
-  }, [landingArtDirection]);
 
   const [meetings, setMeetings] = useState<MeetingNote[]>(() => {
     const saved = localStorage.getItem("scribe_v3_meetings");
-    if (!saved) return MOCK_SEED;
+    if (!saved) return [];
     try {
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) && parsed.length ? parsed : MOCK_SEED;
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      return MOCK_SEED;
+      return [];
     }
   });
 
@@ -1304,7 +563,8 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
         meetings.map(async (m) => {
           const hasInline = Array.isArray(m.transcript) && m.transcript.length > 0;
           if (hasInline && !m.transcriptStored) {
-            await saveTranscriptLocal(m.id, m.transcript).catch(() => {});
+            try { await saveTranscriptLocal(m.id, m.transcript); }
+            catch { return m; } // Keep inline bytes if the offload did not commit.
           }
           return hasInline || m.transcriptStored
             ? { ...m, transcript: [] as TranscriptSegment[], transcriptStored: true }
@@ -1538,29 +798,43 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
     listUnfinishedSessions().then(setUnfinishedSessions);
   }, []);
 
+  const recoveryBusyRef = useRef(false);
+  const uploadBusyRef = useRef(false);
   const recoverSession = async (sessionId: string) => {
+    if (recoveryBusyRef.current) return;
+    recoveryBusyRef.current = true;
     setRestoringSessionId(sessionId);
     try {
       const chunks = await getAudioChunks(sessionId);
       if (!chunks || chunks.length === 0) {
         showToast("Session data corrupted or empty", "info");
-        await clearAudioChunks(sessionId);
-        setUnfinishedSessions(prev => prev.filter(id => id !== sessionId));
-        return;
+        return; // Never erase the only recovery source on a rejected operation.
       }
 
       const blob = new Blob(chunks, { type: "audio/webm" });
       // Treat as uploaded file for processing
-      await handleUploadAudio(new File([blob], `Recovered_${sessionId}.webm`, { type: "audio/webm" }));
+      const outcome = await persistAndProcessUpload(new File([blob], `Recovered_${sessionId}.webm`, { type: "audio/webm" }));
+      if (!outcome.durable || outcome.skipped) {
+        showToast("Recovery not completed — original audio chunks retained. Try again when ready.", "info");
+        return;
+      }
+      // Re-read the committed audio and its durable metadata link before deleting
+      // the source. React state or a swallowed upload error is not a commit receipt.
+      const saved = await getAudioBlob(outcome.storageKey);
+      const metadata: MeetingNote[] = JSON.parse(localStorage.getItem("scribe_v3_meetings") || '[]');
+      if (!saved || saved.size !== blob.size || !metadata.some(m => m.id === outcome.meetingId && m.audioStorageKey === outcome.storageKey)) {
+        throw new Error("Recovered audio or metadata link was not saved");
+      }
 
       // Cleanup
       await clearAudioChunks(sessionId);
       setUnfinishedSessions(prev => prev.filter(id => id !== sessionId));
-      showToast("Session recovered successfully", "success");
+      showToast(outcome.processed ? "Session recovered successfully" : "Audio recovered and saved. Transcription not completed — tap Retry.", outcome.processed ? "success" : "info");
     } catch (err) {
       console.error(err);
       showToast("Recovery failed", "info");
     } finally {
+      recoveryBusyRef.current = false;
       setRestoringSessionId((prev) => (prev === sessionId ? null : prev));
     }
   };
@@ -1603,7 +877,7 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
 
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [supportChat, setSupportChat] = useState<ChatMessage[]>([
-    { role: "model", text: "Protocol established. ScribeAI Cloud Sync is active. How can I help?" },
+    { role: "model", text: "How can I help with recording, transcripts or your workspace?" },
   ]);
   const [supportInput, setSupportInput] = useState("");
 
@@ -2446,6 +1720,7 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
       fallbackTitle,
       preferredTitle,
       dateIso,
+      requireLocalLink = false,
     }: {
       storageKey: string;
       duration: number;
@@ -2454,6 +1729,7 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
       fallbackTitle: string;
       preferredTitle?: string;
       dateIso?: string;
+      requireLocalLink?: boolean;
     }): MeetingNote => {
       const id = `m_${Date.now()}`;
       const now = Date.now();
@@ -2480,6 +1756,12 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
         syncStatus: firebaseUid ? "syncing" : "local",
       };
 
+      if (requireLocalLink) {
+        // Synchronous localStorage commit; never rely on the asynchronous metadata
+        // effect (which is intentionally best-effort) to authorize chunk deletion.
+        const existing: MeetingNote[] = JSON.parse(localStorage.getItem("scribe_v3_meetings") || '[]');
+        localStorage.setItem("scribe_v3_meetings", JSON.stringify([meeting, ...existing.filter(m => m.id !== id)]));
+      }
       setMeetings((prev) => [meeting, ...prev]);
 
       // Persist metadata + upload audio to the cloud immediately (durable, cross-device).
@@ -2559,16 +1841,16 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
   const processRecording = useCallback(
     async (meeting: MeetingNote, providedBlob?: Blob, opts?: { manual?: boolean }) => {
       const storageKey = meeting.audioStorageKey;
-      if (!storageKey) return;
+      if (!storageKey) return false;
 
       // Same-device guard: never run two attempts for the same recording at once
       // (e.g. the stop flow and the background scan racing).
-      if (inFlightRef.current.has(meeting.id)) return;
+      if (inFlightRef.current.has(meeting.id)) return false;
 
       // Cross-device claim: skip silently if another device already owns it.
       if (firebaseUid) {
         const won = await claimRecording(firebaseUid, meeting.id, deviceId).catch(() => true);
-        if (!won) return;
+        if (!won) return false;
       }
 
       inFlightRef.current.add(meeting.id);
@@ -2625,11 +1907,9 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
         // Firebase Storage in the cloud) BEFORE touching Firestore. The doc
         // itself never carries the transcript — only the `transcriptStored`
         // flag — so a long recording can't exceed Firestore's 1 MiB limit.
-        await saveTranscriptLocal(meeting.id, transcriptSegments).catch(() => {});
+        await saveTranscriptLocal(meeting.id, transcriptSegments);
         if (firebaseUid) {
-          await saveTranscriptToCloud(firebaseUid, meeting.id, transcriptSegments).catch(
-            () => {}
-          );
+          await saveTranscriptToCloud(firebaseUid, meeting.id, transcriptSegments);
         }
 
         const donePatch: Partial<MeetingNote> = {
@@ -2652,6 +1932,7 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
         // (+ the transcriptStored flag) reaches the Firestore document.
         if (firebaseUid) void patchMeetingInCloud(firebaseUid, meeting.id, donePatch).catch(() => {});
         setCompletedTranscriptionId(meeting.id);
+        return true;
       } catch (err) {
         const msg = String((err as Error)?.message || err || "Transcription failed");
         const failPatch: Partial<MeetingNote> = {
@@ -3010,9 +2291,13 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
     recorder.stop();
   }, [accentMode, currentSessionId, inputSource, recordingTime, releaseWakeLock, setProcessingPhase, showToast, startProcessingForAudio]);
 
-  const handleUploadAudio = useCallback(async (file: File) => {
-    if (isProcessing || isRecording) return;
-
+  const persistAndProcessUpload = useCallback(async (file: File): Promise<
+    { durable: false; skipped: boolean } |
+    { durable: true; skipped: boolean; processed: boolean; storageKey: string; meetingId: string }
+  > => {
+    if (uploadBusyRef.current || isProcessingRef.current || isProcessing || isRecording || mediaRecorderRef.current?.state === 'recording') return { durable: false, skipped: true };
+    uploadBusyRef.current = true;
+    let saved: { storageKey: string; meetingId: string } | null = null;
     try {
       setIsProcessing(true);
       setProcessingPhase("finalize");
@@ -3035,35 +2320,36 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
       const mimeType = normalizeMimeType(file);
       const storageKey = `upload_${Date.now()}_${file.name || 'audio'}`;
 
-      // store original blob so you can replay later (same storage pipeline as recordings)
-      try {
-        await saveAudioBlob(storageKey, file);
-      } catch {
-        // storage failure shouldn't block analysis
-      }
-
+      // A failed local commit must propagate; analysis is not an audio backup.
+      await saveAudioBlob(storageKey, file);
       const titleFromName = (file.name || 'Uploaded Audio').replace(/\.[^/.]+$/, '');
-      showToast("Transcribing upload...", "info");
-      await startProcessingForAudio({
-        audioBlob: file,
-        mimeType,
-        storageKey,
-        accent: accentMode,
-        duration: durationSeconds,
-        inputSourceLabel: "Uploaded File",
-        fallbackTitle: "Uploaded Audio",
-        preferredTitle: titleFromName || undefined,
+      const meeting = createPendingRecording({
+        storageKey, accent: accentMode, duration: durationSeconds,
+        inputSourceLabel: "Uploaded File", fallbackTitle: "Uploaded Audio",
+        preferredTitle: titleFromName || undefined, requireLocalLink: true,
       });
-      showToast('Upload processed', 'success');
+      saved = { storageKey, meetingId: meeting.id };
+      showToast("Transcribing upload...", "info");
+      const processed = await processRecording(meeting, file);
+      if (processed) showToast('Upload processed', 'success');
+      else showToast('Audio saved; processing skipped. Tap Retry when ready.', 'info');
+      return { durable: true, skipped: !processed, processed, ...saved };
     } catch (err: any) {
       console.error(err);
       const msg = String(err?.message || err || 'Upload failed');
-      showToast(`Upload failed: ${msg}`, 'info');
+      showToast(saved ? `Audio saved; transcription failed: ${msg}. Tap Retry.` : `Upload failed: ${msg}`, 'info');
+      return saved ? { durable: true, skipped: false, processed: false, ...saved } : { durable: false, skipped: false };
     } finally {
+      uploadBusyRef.current = false;
       setIsProcessing(false);
       setProcessingPhase(null);
     }
-  }, [accentMode, isProcessing, isRecording, setProcessingPhase, showToast, startProcessingForAudio]);
+  }, [accentMode, isProcessing, isRecording, setProcessingPhase, showToast, createPendingRecording, processRecording]);
+
+  // Preserve the existing upload callback contract for every entry point.
+  const handleUploadAudio = useCallback(async (file: File): Promise<void> => {
+    await persistAndProcessUpload(file);
+  }, [persistAndProcessUpload]);
 
   const handleShareMeetingAudio = useCallback(async () => {
     try {
@@ -3306,220 +2592,9 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
    * Views
    * ------------------------------ */
 
-  if (view === "landing") {
-    const isDarkTheme = theme === "dark";
-    const isMinimal = landingArtDirection === "minimal";
-    const isCinematic = landingArtDirection === "cinematic";
-    const isEnterprise = landingArtDirection === "enterprise";
-    return (
-      <div
-        className={`min-h-screen relative overflow-hidden transition-colors duration-300 ${isDarkTheme
-          ? isCinematic
-            ? "bg-[#02031b] text-white"
-            : isMinimal
-              ? "bg-[#030a1f] text-white"
-              : "bg-[#02071f] text-white"
-          : "bg-slate-50 text-slate-900"
-          }`}
-      >
-        <div
-          className={`pointer-events-none absolute inset-0 ${isDarkTheme
-            ? isCinematic
-              ? "bg-[radial-gradient(circle_at_15%_14%,rgba(56,189,248,0.32),transparent_34%),radial-gradient(circle_at_84%_22%,rgba(99,102,241,0.3),transparent_36%),radial-gradient(circle_at_80%_82%,rgba(244,114,182,0.2),transparent_44%)]"
-              : isMinimal
-                ? "bg-[radial-gradient(circle_at_16%_14%,rgba(34,211,238,0.15),transparent_36%),radial-gradient(circle_at_82%_80%,rgba(99,102,241,0.12),transparent_40%)]"
-                : "bg-[radial-gradient(circle_at_18%_16%,rgba(34,211,238,0.22),transparent_36%),radial-gradient(circle_at_82%_80%,rgba(99,102,241,0.2),transparent_40%)]"
-            : "bg-[radial-gradient(circle_at_18%_16%,rgba(14,165,233,0.16),transparent_36%),radial-gradient(circle_at_82%_80%,rgba(99,102,241,0.14),transparent_40%)]"
-            }`}
-        />
-        <div
-          className={`pointer-events-none absolute inset-0 [background-size:48px_48px] [background-image:linear-gradient(to_right,rgba(148,163,184,0.18)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.18)_1px,transparent_1px)] ${isCinematic ? "opacity-[0.32]" : isMinimal ? "opacity-[0.12]" : "opacity-25"
-            }`}
-        />
-
-        <div className="relative z-10 min-h-screen flex items-center px-6 py-10 max-[360px]:px-3">
-          <section
-            className={`mx-auto w-full max-w-6xl rounded-[2.2rem] max-[360px]:rounded-2xl border p-6 sm:p-10 md:p-12 backdrop-blur-xl shadow-[0_45px_130px_-60px_rgba(2,6,23,0.95)] ${isDarkTheme
-              ? isCinematic
-                ? "bg-slate-950/45 border-violet-300/20"
-                : isMinimal
-                  ? "bg-slate-950/45 border-cyan-200/10"
-                  : "bg-slate-950/55 border-cyan-300/15"
-              : "bg-white/85 border-slate-300/70"
-              }`}
-          >
-            <div className="mb-6 flex items-center justify-end">
-              <div className="inline-flex flex-wrap gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-1">
-                {LANDING_ART_DIRECTIONS.map((mode) => {
-                  const isActive = landingArtDirection === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => setLandingArtDirection(mode.id)}
-                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-[0.14em] transition ${isActive
-                        ? "bg-cyan-500/25 text-cyan-100 border border-cyan-300/40"
-                        : "text-slate-300 border border-transparent hover:text-white hover:bg-white/10"
-                        }`}
-                    >
-                      {mode.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={`grid gap-10 max-[360px]:gap-6 items-start ${isEnterprise ? "lg:grid-cols-[1.12fr_0.88fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
-              <div className={`space-y-8 max-[360px]:space-y-6 ${isMinimal ? "max-w-3xl" : ""}`}>
-                <div
-                  className={`inline-flex items-center gap-3 rounded-2xl px-4 py-3 ${isCinematic
-                    ? "border border-fuchsia-300/35 bg-fuchsia-500/15"
-                    : isMinimal
-                      ? "border border-cyan-300/20 bg-cyan-500/8"
-                      : "border border-cyan-300/30 bg-cyan-500/10"
-                    }`}
-                >
-                  <img src={scribeAiLogo} alt="ScribeAI" className="h-9 sm:h-10 md:h-12 w-auto object-contain" />
-                  <span className="font-tech-label text-[10px] sm:text-[11px] uppercase tracking-[0.22em] text-cyan-100/90">
-                    Workspace
-                  </span>
-                </div>
-
-                <div className="space-y-4">
-                  <h1
-                    className={`font-tech-display font-black tracking-tight ${isCinematic
-                      ? "text-5xl max-[360px]:text-3xl sm:text-6xl md:text-7xl lg:text-[5.3rem] leading-[0.88]"
-                      : isMinimal
-                        ? "text-4xl max-[360px]:text-3xl sm:text-5xl md:text-[3.4rem] lg:text-[3.9rem] leading-[0.98]"
-                        : "text-4xl max-[360px]:text-3xl sm:text-5xl md:text-6xl lg:text-7xl leading-[0.92]"
-                      }`}
-                  >
-                    Capture every voice.
-                    <br />
-                    Ship decisions faster.
-                  </h1>
-                  <p
-                    className={`max-w-2xl max-[360px]:text-sm font-semibold leading-relaxed ${isCinematic ? "text-lg sm:text-xl text-slate-300" : isMinimal ? "text-base sm:text-[1.02rem] text-slate-400/95" : "text-base sm:text-lg text-slate-400"
-                      }`}
-                  >
-                    Local-first recording + server-side AI processing. Responsive workspace built for mobile, tablet, and desktop.
-                  </p>
-                </div>
-
-                {sortedRecoverySessions.length > 0 && latestRecoverySessionId && (
-                  <div className="max-w-xl bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div className="text-left">
-                      <div className="text-amber-400 font-black text-[10px] uppercase tracking-[0.2em]">Crash Detected</div>
-                      <div className="text-slate-300 text-xs mt-1">
-                        Found {sortedRecoverySessions.length} unfinished recording(s).
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => void recoverSession(latestRecoverySessionId)}
-                        disabled={Boolean(restoringSessionId)}
-                        className="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-[0.12em] transition disabled:opacity-60 disabled:cursor-not-allowed"
-                      >
-                        {restoringSessionId === latestRecoverySessionId ? "Restoring..." : "Recover"}
-                      </button>
-                      <button
-                        onClick={() => void discardRecoverySession(latestRecoverySessionId)}
-                        disabled={Boolean(restoringSessionId)}
-                        className="border border-amber-500/40 text-amber-200 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-[0.12em] transition hover:bg-amber-500/10 disabled:opacity-60 disabled:cursor-not-allowed"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row gap-4">
-                  <button
-                    onClick={() => setView("dashboard")}
-                    className={`px-7 sm:px-10 py-3.5 rounded-2xl font-tech-label font-black text-[11px] uppercase tracking-[0.18em] text-white shadow-lg transition active:scale-95 ${isCinematic
-                      ? "bg-gradient-to-r from-sky-500 via-violet-500 to-fuchsia-500 hover:brightness-110"
-                      : isMinimal
-                        ? "bg-cyan-600 hover:bg-cyan-500"
-                        : "app-cta hover:brightness-110"
-                      }`}
-                  >
-                    Open Hub
-                  </button>
-                  <button
-                    onClick={() => setView("help")}
-                    className={`px-7 sm:px-10 py-3.5 rounded-2xl font-tech-label font-black text-[11px] uppercase tracking-[0.16em] border transition active:scale-95 ${isDarkTheme
-                      ? isMinimal
-                        ? "bg-white/[0.03] text-slate-200 border-cyan-200/20 hover:bg-white/[0.06]"
-                        : "bg-white/5 text-white border-white/15 hover:bg-white/10"
-                      : "bg-slate-900/5 text-slate-900 border-slate-900/10 hover:bg-slate-900/10"
-                      }`}
-                  >
-                    Documentation
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4 max-[360px]:space-y-3">
-                <div
-                  className={`rounded-3xl max-[360px]:rounded-2xl border p-6 max-[360px]:p-4 space-y-5 ${isCinematic
-                    ? "border-violet-300/25 bg-gradient-to-br from-violet-950/70 via-slate-900/60 to-fuchsia-950/45"
-                    : isMinimal
-                      ? "border-cyan-200/12 bg-slate-950/35"
-                      : "border-white/10 bg-slate-900/45"
-                    }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-tech-label text-[10px] uppercase tracking-[0.22em] text-cyan-300">Live pipeline</span>
-                    <span className={`text-[10px] font-black uppercase tracking-[0.18em] ${isMinimal ? "text-cyan-300" : "text-emerald-300"}`}>Ready</span>
-                  </div>
-                  <div className="space-y-3">
-                    {["Capture mic + meeting audio", "Detect speakers + transcribe", "Generate summary + actions"].map((item, idx) => (
-                      <div
-                        key={item}
-                        className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${isCinematic
-                          ? "border-white/12 bg-white/[0.05]"
-                          : isMinimal
-                            ? "border-cyan-200/10 bg-cyan-500/[0.04]"
-                            : "border-white/10 bg-white/[0.03]"
-                          }`}
-                      >
-                        <span
-                          className={`w-6 h-6 rounded-lg text-[10px] font-black flex items-center justify-center ${isCinematic
-                            ? "bg-fuchsia-500/25 text-fuchsia-200"
-                            : isMinimal
-                              ? "bg-cyan-500/20 text-cyan-200"
-                              : "bg-cyan-500/20 text-cyan-300"
-                            }`}
-                        >
-                          {idx + 1}
-                        </span>
-                        <span className="text-sm font-semibold text-slate-200">{item}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div
-                    className={`rounded-xl border px-3 py-2 ${isCinematic
-                      ? "border-fuchsia-300/25 bg-fuchsia-500/12"
-                      : isMinimal
-                        ? "border-cyan-300/16 bg-cyan-500/8"
-                        : "border-cyan-400/20 bg-cyan-500/10"
-                      }`}
-                  >
-                    <p className={`text-xs font-semibold ${isCinematic ? "text-fuchsia-100" : "text-cyan-100"}`}>
-                      One workspace for recording, diagnostics, recap, and follow-up.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <Layout {...layoutProps}>
+    <Layout {...layoutProps} isRecording={isRecording}>
+      {view === "landing" && <HomeView meetings={meetings} setView={setView} onOpenMeeting={id => { setSelectedMeetingId(id); setView("details"); }} recoveryCount={sortedRecoverySessions.length} recoverySessionId={latestRecoverySessionId || null} restoringSessionId={restoringSessionId} onRecover={recoverSession} onDiscardRecovery={discardRecoverySession} />}
       {/* COMPLETION BANNER */}
       {completedTranscriptionId && (
         <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] animate-bounce-in">
@@ -3608,631 +2683,12 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
 
       {/* DASHBOARD */}
       {view === "dashboard" && (
-        <div className="max-w-7xl mx-auto space-y-10 max-[360px]:space-y-6">
-          <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6">
-            <div className="space-y-2 text-left">
-              <h1 className="font-tech-display text-4xl max-[360px]:text-3xl sm:text-5xl md:text-7xl font-black tracking-tighter">Workspace.</h1>
-              <div className="flex items-center justify-start gap-3 text-[10px] font-black uppercase tracking-[0.2em] text-violet-400">
-                <div className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse"></div>
-                <span>Local storage active</span>
-              </div>
-            </div>
-
-            <div className="group relative w-full sm:w-auto">
-              <button
-                onClick={() => setView("recorder")}
-                className="bg-gradient-to-r from-violet-600 to-indigo-600 text-white px-8 max-[360px]:px-5 py-4 max-[360px]:py-3 rounded-2xl font-black text-xs max-[360px]:text-[10px] uppercase tracking-widest shadow-[0_12px_32px_-8px_rgba(124,58,237,0.5)] hover:shadow-[0_16px_40px_-8px_rgba(124,58,237,0.6)] hover:scale-[1.02] transition-all flex items-center justify-center gap-3 w-full"
-              >
-                <MicIcon className="w-4 h-4" />
-                <span>New Recording</span>
-              </button>
-              <Tooltip text="Record a new session" />
-            </div>
-          </header>
-
-          <nav className="flex flex-col sm:flex-row gap-2 sm:gap-0 sm:space-x-8 border-b-0 sm:border-b border-slate-200 dark:border-white/5 overflow-x-auto pb-1 mt-4 sm:mt-0">
-            <button
-              onClick={() => setWorkspaceTab("personal")}
-              className={`p-3 sm:p-0 sm:pb-4 text-left sm:text-center rounded-xl sm:rounded-none text-[10px] sm:text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap flex items-center justify-between sm:block ${workspaceTab === "personal"
-                ? "text-violet-400 sm:border-b-2 border-violet-500 bg-violet-500/10 sm:bg-transparent"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white bg-slate-100/50 dark:bg-white/5 sm:bg-transparent"
-                }`}
-            >
-              <span>My Recordings</span>
-              {workspaceTab === "personal" && <span className="sm:hidden text-violet-400 tracking-[0.2em] text-[8px]">ACTIVE</span>}
-            </button>
-            <button
-              onClick={() => setWorkspaceTab("cloud")}
-              className={`p-3 sm:p-0 sm:pb-4 text-left sm:text-center rounded-xl sm:rounded-none text-[10px] sm:text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap flex items-center justify-between sm:block ${workspaceTab === "cloud"
-                ? "text-violet-400 sm:border-b-2 border-violet-500 bg-violet-500/10 sm:bg-transparent"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white bg-slate-100/50 dark:bg-white/5 sm:bg-transparent"
-                }`}
-            >
-              <span>Cloud Backup</span>
-              {workspaceTab === "cloud" && <span className="sm:hidden text-violet-400 tracking-[0.2em] text-[8px]">ACTIVE</span>}
-            </button>
-            <button
-              onClick={() => setWorkspaceTab("enterprise")}
-              className={`p-3 sm:p-0 sm:pb-4 text-left sm:text-center rounded-xl sm:rounded-none text-[10px] sm:text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap flex items-center justify-between sm:block ${workspaceTab === "enterprise"
-                ? "text-violet-400 sm:border-b-2 border-violet-500 bg-violet-500/10 sm:bg-transparent"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white bg-slate-100/50 dark:bg-white/5 sm:bg-transparent"
-                }`}
-            >
-              <span>Team Feed</span>
-              {workspaceTab === "enterprise" && <span className="sm:hidden text-violet-400 tracking-[0.2em] text-[8px]">ACTIVE</span>}
-            </button>
-          </nav>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-[360px]:gap-4 md:gap-8">
-            {workspaceTab === "personal" &&
-              (personalMeetings.length ? (
-                personalMeetings.map((m) => (
-                  <div
-                    key={m.id}
-                    onClick={() => {
-                      setSelectedMeetingId(m.id);
-                      setView("details");
-                    }}
-                    className="p-7 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 hover:border-violet-500/50 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-all cursor-pointer shadow-xl relative group"
-                  >
-                    <div className="flex justify-between items-start mb-5">
-                      <span className="px-3 py-1.5 bg-violet-600/10 text-violet-400 border border-violet-500/20 rounded-xl text-[8px] font-black uppercase tracking-widest">
-                        {m.type}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setMeetings(prev => prev.map(p => p.id === m.id ? { ...p, starred: !p.starred } : p));
-                          }}
-                          className={`text-lg leading-none transition-transform hover:scale-125 ${m.starred ? 'text-amber-400' : 'text-slate-400 opacity-40 hover:opacity-100'}`}
-                          title={m.starred ? 'Unpin recording' : 'Pin recording'}
-                        >
-                          {m.starred ? '★' : '☆'}
-                        </button>
-                        <span className={`text-[9px] font-black uppercase tracking-widest ${effectiveStatus(m) === 'failed' ? 'text-red-500 animate-pulse' : effectiveStatus(m) === 'processing' ? 'text-violet-400 animate-pulse' : effectiveStatus(m) === 'pending' ? 'text-amber-500 animate-pulse' : 'text-slate-500'}`}>
-                          {effectiveStatus(m) === 'failed' ? 'FAILED' : effectiveStatus(m) === 'processing' ? 'TRANSCRIBING' : effectiveStatus(m) === 'pending' ? 'PENDING' : (m.audioUploaded || m.syncStatus === 'cloud') ? 'SYNCED' : 'LOCAL'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <h3 className="text-lg md:text-xl font-black line-clamp-2 leading-tight">{m.title}</h3>
-
-                    <div className="mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                      <span>{formatRecordedAt(m.date)}</span>
-                      <span>{formatDurationHMS(m.duration)}</span>
-                    </div>
-
-                    <div className="mt-7 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-500 border-t border-slate-200 dark:border-white/5 pt-5">
-                      <div className="flex items-center">
-                        <PlayIcon className="mr-3 w-4 h-4 text-violet-500" />
-                        {formatTime(m.duration)}
-                      </div>
-                      {effectiveStatus(m) === "failed" ? (
-                        <button
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            if (!isOnline) {
-                              showToast("You're offline. It will retry automatically when you reconnect.", "info");
-                              return;
-                            }
-                            showToast("Retrying transcription…", "info");
-                            try {
-                              await retryRecording(m);
-                            } catch {
-                              showToast("Retry failed — recording is still saved and will keep retrying.", "info");
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-red-500 rounded-xl text-white text-[9px] font-black uppercase tracking-widest hover:bg-red-600 shadow-md transition-colors"
-                          title={m.lastError || "Transcription failed"}
-                        >
-                          Retry
-                        </button>
-                      ) : effectiveStatus(m) === "processing" ? (
-                        <span className="flex items-center gap-2 text-violet-400">
-                          <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                          Transcribing…
-                        </span>
-                      ) : effectiveStatus(m) === "pending" ? (
-                        <button
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            if (!isOnline) {
-                              showToast("You're offline. It will transcribe automatically when you reconnect.", "info");
-                              return;
-                            }
-                            showToast("Transcribing…", "info");
-                            try {
-                              await retryRecording(m);
-                            } catch {
-                              showToast("Couldn't transcribe yet — recording saved, will retry.", "info");
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-violet-500 rounded-xl text-white text-[9px] font-black uppercase tracking-widest hover:bg-violet-600 shadow-md transition-colors"
-                        >
-                          Transcribe
-                        </button>
-                      ) : (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            syncToCloud(m.id);
-                          }}
-                          className="p-2 hover:text-violet-400 flex items-center gap-2"
-                        >
-                          {m.syncStatus === "syncing" ? (
-                            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <span className="opacity-60 hover:opacity-100 transition-opacity">☁️ Sync</span>
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    <Tooltip text="Open meeting" />
-                  </div>
-                ))
-              ) : (
-                <div className="col-span-full py-16 text-center opacity-50">
-                  <p className="font-black uppercase tracking-[0.3em] text-xs">No local threads found.</p>
-                </div>
-              ))}
-
-            {workspaceTab === "cloud" &&
-              (cloudMeetings.length ? (
-                cloudMeetings.map((m) => (
-                  <div
-                    key={m.id}
-                    onClick={() => {
-                      setSelectedMeetingId(m.id);
-                      setView("details");
-                    }}
-                    className="p-7 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-violet-600/5 border border-violet-500/30 hover:bg-violet-600/10 transition-all cursor-pointer shadow-2xl relative group"
-                  >
-                    <div className="flex justify-between items-start mb-5">
-                      <span className="px-3 py-1.5 bg-violet-600/10 text-violet-400 border border-violet-500/20 rounded-xl text-[8px] font-black uppercase tracking-widest">
-                        {m.type}
-                      </span>
-                      <span className="text-violet-400 dark:text-violet-400 text-[9px] font-black uppercase tracking-widest">
-                        CLOUD
-                      </span>
-                    </div>
-
-                    <h3 className="text-lg md:text-xl font-black text-violet-900 dark:text-violet-100 line-clamp-2 leading-tight">
-                      {m.title}
-                    </h3>
-
-                    <div className="mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-violet-400/70">
-                      <span>{formatRecordedAt(m.date)}</span>
-                      <span>{formatDurationHMS(m.duration)}</span>
-                    </div>
-
-                    <div className="mt-7 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-violet-400/70 border-t border-slate-200 dark:border-white/5 pt-5">
-                      <div className="flex items-center">
-                        <PlayIcon className="mr-3 w-4 h-4 text-violet-500" />
-                        {formatTime(m.duration)}
-                      </div>
-                      <span className="flex items-center gap-2">
-                        <span>☁️</span> <span>Verified</span>
-                      </span>
-                    </div>
-
-                    <Tooltip text="Open cloud meeting" />
-                  </div>
-                ))
-              ) : (
-                <div className="col-span-full py-16 text-center opacity-50">
-                  <p className="font-black uppercase tracking-[0.3em] text-xs">Cloud Backup is empty.</p>
-                </div>
-              ))}
-
-            {workspaceTab === "enterprise" && (
-              <>
-                {/* Filter bar */}
-                <div className="col-span-full flex flex-wrap gap-3 items-center mb-2">
-                  <input
-                    type="text"
-                    placeholder="Search team feed..."
-                    value={teamFeedFilter}
-                    onChange={(e) => setTeamFeedFilter(e.target.value)}
-                    className="flex-1 min-w-[180px] h-9 px-4 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-[11px] font-bold placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-                  />
-                  {(["all", "today", "week", "month"] as const).map((range) => (
-                    <button
-                      key={range}
-                      onClick={() => setTeamFeedDateRange(range)}
-                      className={`h-9 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border ${
-                        teamFeedDateRange === range
-                          ? "bg-violet-600 text-white border-violet-600"
-                          : "bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-500 hover:text-violet-400"
-                      }`}
-                    >
-                      {range === "all" ? "All" : range === "today" ? "Today" : range === "week" ? "This Week" : "This Month"}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Team insights bar */}
-                {teamFeedMeetings.length > 0 && (
-                  <div className="col-span-full grid grid-cols-3 gap-3 mb-2">
-                    <div className="p-4 rounded-2xl bg-violet-600/5 border border-violet-500/10 text-center">
-                      <p className="text-2xl font-black text-violet-400">{teamFeedMeetings.length}</p>
-                      <p className="text-[8px] font-black uppercase tracking-widest text-slate-500 mt-1">Total Meetings</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-violet-600/5 border border-violet-500/10 text-center">
-                      <p className="text-2xl font-black text-violet-400">
-                        {teamFeedMeetings.filter((m) => {
-                          const d = new Date(m.date);
-                          const now = new Date();
-                          const weekAgo = new Date();
-                          weekAgo.setDate(now.getDate() - 7);
-                          return d >= weekAgo;
-                        }).length}
-                      </p>
-                      <p className="text-[8px] font-black uppercase tracking-widest text-slate-500 mt-1">This Week</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-violet-600/5 border border-violet-500/10 text-center">
-                      <p className="text-2xl font-black text-violet-400">
-                        {Math.round(teamFeedMeetings.reduce((a, m) => a + m.duration, 0) / 60)}m
-                      </p>
-                      <p className="text-[8px] font-black uppercase tracking-widest text-slate-500 mt-1">Total Duration</p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Meeting cards */}
-                {filteredTeamFeed.length > 0 ? (
-                  filteredTeamFeed.map((m) => (
-                    <div
-                      key={m.id}
-                      onClick={() => setEnterpriseDetail(m)}
-                      className="p-7 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.02] border border-slate-200 dark:border-white/5 flex flex-col justify-between h-60 max-[360px]:h-52 transition-all hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer group shadow-lg relative"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex justify-between items-start">
-                          <span className="px-3 py-1 bg-violet-600/10 text-violet-400 border border-violet-500/20 rounded-lg text-[9px] font-black uppercase tracking-widest">
-                            {m.type}
-                          </span>
-                          <span className="text-slate-400 dark:text-slate-600 text-[9px] font-black uppercase tracking-widest">
-                            {formatRecordedAt(m.date)}
-                          </span>
-                        </div>
-                        <h3 className="text-lg md:text-xl font-black group-hover:text-violet-400 transition-colors leading-tight line-clamp-2">
-                          {m.title}
-                        </h3>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                          {m.sharedBy ? `Shared by ${m.sharedBy.slice(0, 8)}...` : ""}
-                        </p>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center text-[10px] font-black uppercase tracking-widest text-violet-400/80">
-                            <div className="w-1.5 h-1.5 rounded-full bg-violet-500 mr-2 animate-pulse" />
-                            {m.teamStatus || (m.transcript?.length ? "Transcribed" : "Recorded")}
-                          </div>
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                            {formatTime(m.duration)}
-                          </span>
-                        </div>
-                      </div>
-                      <Tooltip text="View details" />
-                    </div>
-                  ))
-                ) : (
-                  <div className="col-span-full py-16 text-center opacity-50">
-                    <p className="font-black uppercase tracking-[0.3em] text-xs">
-                      {teamFeedMeetings.length === 0
-                        ? "No team meetings yet. Share recordings from your Team Workspace."
-                        : "No meetings match your filters."}
-                    </p>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+        <DashboardView cloudMeetings={cloudMeetings} filteredTeamFeed={filteredTeamFeed} formatDurationHMS={formatDurationHMS} formatRecordedAt={formatRecordedAt} formatTime={formatTime} isOnline={isOnline} personalMeetings={personalMeetings} retryRecording={retryRecording} setEnterpriseDetail={setEnterpriseDetail} setMeetings={setMeetings} setSelectedMeetingId={setSelectedMeetingId} setTeamFeedDateRange={setTeamFeedDateRange} setTeamFeedFilter={setTeamFeedFilter} setView={setView} setWorkspaceTab={setWorkspaceTab} showToast={showToast} syncToCloud={syncToCloud} teamFeedDateRange={teamFeedDateRange} teamFeedFilter={teamFeedFilter} teamFeedMeetings={teamFeedMeetings} Tooltip={Tooltip} workspaceTab={workspaceTab} />
       )}
 
       {/* RECORDER */}
       {view === "recorder" && (
-        <div className="w-full max-w-5xl mx-auto flex flex-col gap-3 px-1">
-
-          {/* ── TOP BAR: title + state chip ─────────────── */}
-          <div className="flex items-center justify-between gap-4 px-1">
-            <h1 className="font-tech-display text-3xl md:text-4xl font-black tracking-tight leading-none">
-              {isRecording ? "Listening." : isProcessing ? "Processing." : "Studio."}
-            </h1>
-            <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-[9px] font-black uppercase tracking-[0.22em] transition-all duration-300 shrink-0 ${isRecording
-              ? "border-red-500/50 bg-red-500/10 text-red-400"
-              : isProcessing
-                ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
-                : "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-400"
-              }`}>
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRecording ? "bg-red-500 animate-pulse" : isProcessing ? "bg-cyan-400 animate-[spin_1.5s_linear_infinite]" : "bg-emerald-500"}`} />
-              {isRecording ? `REC  ${formatTime(recordingTime)}` : isProcessing ? `${activeProcessingPhase?.label || "Processing"}  ${processingProgressPercent}%` : "Ready"}
-            </div>
-          </div>
-
-          {/* ── Offline banner ─── */}
-          {!isOnline && (
-            <div className="w-full rounded-2xl bg-orange-500/[0.07] border border-orange-500/30 px-4 py-2.5 flex items-center gap-2">
-              <div className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
-              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-orange-400">
-                You are offline. Recordings will auto-transcribe when you reconnect.
-              </p>
-            </div>
-          )}
-
-          {/* ── Crash recovery banner (conditional) ─── */}
-          {sortedRecoverySessions.length > 0 && latestRecoverySessionId && (
-            <div className="w-full rounded-2xl bg-amber-500/[0.07] border border-amber-500/30 px-4 py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span>⚠️</span>
-                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-400">
-                  {sortedRecoverySessions.length} unsaved session{sortedRecoverySessions.length > 1 ? "s" : ""}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => void recoverSession(latestRecoverySessionId)}
-                  disabled={Boolean(restoringSessionId) || isProcessing}
-                  className="h-7 px-3 rounded-lg bg-amber-500/80 hover:bg-amber-500 text-white text-[9px] font-black uppercase tracking-[0.16em] transition disabled:opacity-50">
-                  {restoringSessionId === latestRecoverySessionId ? "↺ Restoring…" : "↺ Recover"}
-                </button>
-                <button type="button" onClick={() => void discardRecoverySession(latestRecoverySessionId)}
-                  disabled={Boolean(restoringSessionId) || isProcessing}
-                  className="h-7 px-3 rounded-lg border border-amber-500/40 text-amber-300 text-[9px] font-black uppercase tracking-[0.14em] hover:bg-amber-500/10 transition disabled:opacity-50">
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── AI processing bar (conditional) ──────── */}
-          {isProcessing && activeProcessingPhase && (
-            <div className="w-full rounded-2xl bg-slate-950/80 border border-cyan-500/20 px-4 py-3 space-y-2 backdrop-blur-xl">
-              <div className="flex items-center justify-between gap-4">
-                <span className="font-tech-label text-[9px] font-black uppercase tracking-[0.22em] text-cyan-300">Processing</span>
-                <span className="text-[10px] font-black text-cyan-300">{processingProgressPercent}%</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 transition-all duration-500"
-                  style={{ width: `${processingProgressPercent}%` }} />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {PROCESSING_PHASES.map((phase, idx) => {
-                  const state = idx < activeProcessingIndex ? "done" : idx === activeProcessingIndex ? "active" : "pending";
-                  return (
-                    <span key={phase.key} className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-[0.14em] border ${state === "done" ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300" : state === "active" ? "border-cyan-400/40 bg-cyan-500/10 text-cyan-200" : "border-slate-700/40 bg-slate-900/30 text-slate-600"}`}>
-                      {state === "done" ? "✓ " : state === "active" ? "↻ " : ""}{phase.label}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* ── MAIN BODY: 2-column on desktop ───────── */}
-          <div className="w-full grid grid-cols-1 md:grid-cols-[1fr_1.1fr] gap-3">
-
-            {/* LEFT: Hero stage (record + controls) */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-950 to-violet-950/50 border border-violet-500/[0.07] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)] p-5 flex flex-col items-center justify-between gap-4">
-
-              {/* ambient glow while recording */}
-              <div className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ${isRecording ? "opacity-100" : "opacity-0"}`}>
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full bg-red-600/15 blur-[60px]" />
-              </div>
-
-              {/* Record / Stop button */}
-              <div className="relative flex items-center justify-center py-2">
-                {isRecording ? (
-                  <div className="relative flex items-center justify-center">
-                    <NeuralVisualizer analyser={analyserRef.current} />
-                    <button onClick={stopRecording}
-                      className="absolute inset-0 m-auto w-20 h-20 bg-red-600 hover:bg-red-500 rounded-2xl flex items-center justify-center text-white shadow-[0_0_50px_rgba(220,38,38,0.5)] hover:scale-105 active:scale-95 transition-all duration-200"
-                      title="Stop recording">
-                      <StopIcon className="w-8 h-8" />
-                    </button>
-                  </div>
-                ) : (
-                  <button onClick={startRecording} disabled={isProcessing}
-                    className={`group relative w-32 h-32 md:w-36 md:h-36 rounded-3xl flex flex-col items-center justify-center gap-2 text-white transition-all duration-200 ${isProcessing
-                      ? "bg-slate-800/60 cursor-not-allowed opacity-50"
-                      : "bg-gradient-to-br from-violet-500 via-violet-600 to-purple-700 shadow-[0_0_60px_rgba(99,102,241,0.4)] hover:shadow-[0_0_90px_rgba(99,102,241,0.65)] hover:scale-[1.04] active:scale-95"
-                      }`}
-                    title={isProcessing ? "Processing…" : "Start recording"}>
-                    {!isProcessing && <div className="absolute inset-0 rounded-3xl border-2 border-white/10 pointer-events-none" />}
-                    <MicIcon className="w-10 h-10 md:w-12 md:h-12 drop-shadow-lg group-hover:scale-110 transition-transform duration-200" />
-                    <span className="font-tech-label font-black text-[9px] uppercase tracking-[0.28em] text-white/70">Record</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Live caption strip — shown only while recording + SpeechRecognition supported */}
-              {isRecording && liveTranscriptSupported && (
-                <div className="w-full rounded-2xl bg-black/30 border border-white/[0.06] px-4 py-3 space-y-1 backdrop-blur-md min-h-[60px] flex flex-col justify-center">
-                  {/* Previous finalized lines */}
-                  {finalCaptions.slice(-2).map((line, i) => (
-                    <p key={i} className="text-[10px] text-slate-500 truncate leading-relaxed">{line}</p>
-                  ))}
-                  {/* Interim — current spoken words */}
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse shrink-0" />
-                    <p className="text-[11px] font-semibold bg-gradient-to-r from-white to-violet-300 bg-clip-text text-transparent leading-relaxed truncate">
-                      {interimCaption || (finalCaptions.length === 0 ? "Listening…" : "")}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Share meeting audio */}
-              <button
-                onClick={() => (shareMeetingAudio ? clearDisplayStream() : void handleShareMeetingAudio())}
-                className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${shareMeetingAudio
-                  ? "bg-sky-500/15 border-sky-400/40 text-sky-300 hover:bg-sky-500/20"
-                  : "bg-white/[0.04] border-white/10 text-slate-400 hover:border-white/20 hover:text-white"
-                  }`}>
-                <span>{shareMeetingAudio ? "🔊" : "🎧"}</span>
-                {shareMeetingAudio ? "Stop sharing" : "Share meeting audio"}
-              </button>
-
-              {/* Upload + Transcribe */}
-              {!isRecording && (
-                <div className="w-full flex items-center gap-2">
-                  <label className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] text-white/60 text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${isProcessing ? "opacity-30 pointer-events-none" : "hover:bg-white/[0.09] hover:text-white hover:border-white/20"}`}>
-                    <FolderIcon className="w-3.5 h-3.5" /><span>Upload</span>
-                    <input type="file" accept="audio/*,video/*" hidden onChange={async (e) => {
-                      const file = e.target.files?.[0]; if (!file) return;
-                      e.currentTarget.value = ""; await handleUploadAudio(file);
-                    }} />
-                  </label>
-                  <span className="text-slate-600 text-[8px] font-black uppercase tracking-widest shrink-0">or</span>
-                  <label className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border border-violet-500/30 bg-violet-500/[0.07] text-violet-300 text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${isProcessing ? "opacity-30 pointer-events-none" : "hover:bg-violet-500/15 hover:text-violet-100 hover:border-violet-400/50"}`}>
-                    <span>⚡</span><span>Transcribe</span>
-                    <input type="file" accept="audio/*,video/*" hidden onChange={async (e) => {
-                      const file = e.target.files?.[0]; if (!file) return;
-                      e.currentTarget.value = ""; await handleUploadAudio(file);
-                    }} />
-                  </label>
-                </div>
-              )}
-            </div>
-
-            {/* RIGHT: Diagnostics + Settings */}
-            <div className="flex flex-col gap-3">
-
-              {/* Diagnostics card */}
-              <div className="rounded-3xl bg-slate-950/80 border border-white/[0.07] backdrop-blur-xl overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.05]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm">🎙️</span>
-                    <span className="font-tech-label text-[9px] font-black uppercase tracking-[0.26em] text-slate-400">Diagnostics</span>
-                  </div>
-                  <button type="button"
-                    onClick={() => (diagnosticsEnabled ? stopDiagnostics() : void startDiagnostics())}
-                    disabled={diagnosticsLoading || isRecording || isProcessing}
-                    className={`h-7 px-3 rounded-lg text-[9px] font-black uppercase tracking-[0.18em] transition-all ${diagnosticsEnabled
-                      ? "bg-rose-600/80 hover:bg-rose-600 text-white"
-                      : "bg-violet-600/70 hover:bg-violet-600 text-white"
-                      } disabled:opacity-40 disabled:cursor-not-allowed`}>
-                    {diagnosticsLoading ? "…" : diagnosticsEnabled ? "Stop" : "Test mic"}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 divide-x divide-white/[0.05]">
-                  {/* Mic meter */}
-                  <div className="p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs">🎤</span>
-                        <span className="font-tech-label text-[8px] font-black uppercase tracking-[0.18em] text-slate-400">Mic</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`px-1.5 py-0.5 rounded border text-[8px] font-black uppercase ${getBadgeClass(micConfidenceState)}`}>
-                          {micConfidenceState === "ok" ? "✓" : micConfidenceState === "warming" ? "↑" : "·"}
-                        </span>
-                        <span className="text-[10px] font-black text-emerald-400">{Math.round(micLevel * 100)}%</span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                      <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-150"
-                        style={{ width: `${Math.round(micLevel * 100)}%` }} />
-                    </div>
-                  </div>
-                  {/* System meter */}
-                  <div className="p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs">🖥️</span>
-                        <span className="font-tech-label text-[8px] font-black uppercase tracking-[0.18em] text-slate-400">System</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`px-1.5 py-0.5 rounded border text-[8px] font-black uppercase ${getBadgeClass(systemConfidenceState)}`}>
-                          {systemConfidenceState === "ok" ? "✓" : systemConfidenceState === "warming" ? "↑" : systemConfidenceState === "blocked" ? "✕" : "·"}
-                        </span>
-                        <span className={`text-[10px] font-black ${hasSystemDiagnosticsInput ? "text-sky-400" : "text-slate-600"}`}>
-                          {Math.round(systemLevel * 100)}%
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                      <div className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-400 transition-all duration-150"
-                        style={{ width: `${Math.round(systemLevel * 100)}%` }} />
-                    </div>
-                  </div>
-                </div>
-                {diagnosticsNote && (
-                  <div className="px-4 py-2 border-t border-white/[0.04]">
-                    <p className="text-[9px] font-semibold text-slate-500">{diagnosticsNote}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Settings tiles — 2x2 grid */}
-              <div className="grid grid-cols-2 gap-2.5">
-                {/* Input */}
-                <div className="rounded-2xl bg-slate-950/70 border border-white/[0.07] px-3 py-2.5 space-y-1.5 backdrop-blur-md">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs">🔌</span>
-                    <label className="text-[8px] font-black uppercase tracking-widest text-slate-500">Input</label>
-                  </div>
-                  <select value={inputSource} onChange={(e) => setInputSource(e.target.value)}
-                    className="w-full bg-slate-900 text-white border-none text-[10px] font-black uppercase tracking-widest outline-none cursor-pointer rounded-md">
-                    <option className="bg-slate-900">Studio Mic</option>
-                    <option className="bg-slate-900">System Audio</option>
-                  </select>
-                </div>
-                {/* Mic device */}
-                <div className="rounded-2xl bg-slate-950/70 border border-white/[0.07] px-3 py-2.5 space-y-1.5 backdrop-blur-md">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs">🎙️</span>
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500">Mic</label>
-                    </div>
-                    <button type="button" onClick={() => void refreshAudioInputs()}
-                      className="text-[10px] font-black text-violet-400 hover:text-violet-400 transition">↺</button>
-                  </div>
-                  <select value={selectedMicDeviceId} onChange={(e) => setSelectedMicDeviceId(e.target.value)}
-                    className="w-full bg-slate-900 text-white border-none text-[10px] font-black uppercase tracking-widest outline-none cursor-pointer truncate rounded-md">
-                    <option className="bg-slate-900" value="default">Default</option>
-                    {audioInputDevices.map((device, index) => (
-                      <option className="bg-slate-900" key={device.deviceId || `mic-${index}`} value={device.deviceId}>
-                        {(device.label || `Mic ${index + 1}`).slice(0, 20)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {/* Accent */}
-                <div className="rounded-2xl bg-slate-950/70 border border-white/[0.07] px-3 py-2.5 space-y-1.5 backdrop-blur-md">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs">🌍</span>
-                    <label className="text-[8px] font-black uppercase tracking-widest text-slate-500">Accent</label>
-                  </div>
-                  <select value={accentMode} onChange={(e) => setAccentMode(e.target.value as any)}
-                    className="w-full bg-slate-900 text-white border-none text-[10px] font-black uppercase tracking-widest outline-none cursor-pointer rounded-md">
-                    <option className="bg-slate-900" value="standard">Standard</option>
-                    <option className="bg-slate-900" value="uk">UK English</option>
-                    <option className="bg-slate-900" value="nigerian">Nigerian Patois</option>
-                    <option className="bg-slate-900" value="ghanaian">Ghanaian English</option>
-                    <option className="bg-slate-900" value="southafrican">South African</option>
-                    <option className="bg-slate-900" value="kenyan">Kenyan / Swahili</option>
-                  </select>
-                </div>
-                {/* Gate */}
-                <div className="rounded-2xl bg-slate-950/70 border border-white/[0.07] px-3 py-2.5 space-y-1.5 backdrop-blur-md">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs">🎚️</span>
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500">Gate</label>
-                    </div>
-                    <span className="text-[9px] font-black text-violet-400">{gateSensitivity}%</span>
-                  </div>
-                  <input type="range" min="0" max="100" value={gateSensitivity}
-                    onChange={(e) => setGateSensitivity(parseInt(e.target.value, 10))}
-                    className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-violet-500" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <RecorderView accentMode={accentMode} activeProcessingIndex={activeProcessingIndex} activeProcessingPhase={activeProcessingPhase} analyserRef={analyserRef} audioInputDevices={audioInputDevices} clearDisplayStream={clearDisplayStream} diagnosticsEnabled={diagnosticsEnabled} diagnosticsLoading={diagnosticsLoading} diagnosticsNote={diagnosticsNote} discardRecoverySession={discardRecoverySession} finalCaptions={finalCaptions} formatTime={formatTime} gateSensitivity={gateSensitivity} getBadgeClass={getBadgeClass} handleShareMeetingAudio={handleShareMeetingAudio} handleUploadAudio={handleUploadAudio} hasSystemDiagnosticsInput={hasSystemDiagnosticsInput} inputSource={inputSource} interimCaption={interimCaption} isOnline={isOnline} isProcessing={isProcessing} isRecording={isRecording} latestRecoverySessionId={latestRecoverySessionId} liveTranscriptSupported={liveTranscriptSupported} micConfidenceState={micConfidenceState} micLevel={micLevel} PROCESSING_PHASES={PROCESSING_PHASES} processingProgressPercent={processingProgressPercent} recordingTime={recordingTime} recoverSession={recoverSession} refreshAudioInputs={refreshAudioInputs} restoringSessionId={restoringSessionId} selectedMicDeviceId={selectedMicDeviceId} setAccentMode={setAccentMode} setGateSensitivity={setGateSensitivity} setInputSource={setInputSource} setSelectedMicDeviceId={setSelectedMicDeviceId} shareMeetingAudio={shareMeetingAudio} sortedRecoverySessions={sortedRecoverySessions} startDiagnostics={startDiagnostics} startRecording={startRecording} stopDiagnostics={stopDiagnostics} stopRecording={stopRecording} systemConfidenceState={systemConfidenceState} systemLevel={systemLevel} />
       )}
 
 
@@ -4241,718 +2697,52 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
 
       {/* DETAILS */}
       {view === "details" && selectedMeeting && (
-        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-8 max-[360px]:gap-4">
-          <div className="flex-1 space-y-6">
-            <button
-              onClick={() => setView("dashboard")}
-              className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-violet-400 transition-colors"
-            >
-              ← Back to Workspace
-            </button>
-
-            <div className="p-7 max-[360px]:p-4 md:p-12 rounded-[3rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 backdrop-blur-3xl shadow-3xl space-y-8 max-[360px]:space-y-5">
-              <div className="flex items-start justify-between gap-4">
-                <h2 className="text-3xl max-[360px]:text-2xl md:text-5xl font-black tracking-tighter leading-tight">{selectedMeeting.title}</h2>
-                <button
-                  onClick={() => {
-                    const content = [
-                      selectedMeeting.title,
-                      `Date: ${formatRecordedAt(selectedMeeting.date)}  |  Duration: ${formatTime(selectedMeeting.duration)}`,
-                      '',
-                      '== SUMMARY ==',
-                      ...(selectedMeeting.summary?.executiveSummary?.map(l => `• ${l}`) || []),
-                      '',
-                      '== ACTION ITEMS ==',
-                      ...(selectedMeeting.summary?.actionItems?.map(l => `• ${l}`) || []),
-                      '',
-                      '== TRANSCRIPT ==',
-                      ...(selectedMeeting.transcript?.map(s => `[${formatTime(s.startTime)}] ${s.speaker}: ${s.text}`) || []),
-                    ].join('\n');
-                    const blob = new Blob([content], { type: 'text/plain' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `${selectedMeeting.title.replace(/[^a-z0-9]/gi, '_')}.txt`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600/10 border border-violet-500/30 text-violet-400 text-[9px] font-black uppercase tracking-widest hover:bg-violet-600/20 transition-all"
-                  title="Export transcript as text file"
-                >
-                  <span>⬇</span> Export
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3 text-[10px] font-black uppercase tracking-widest text-slate-500">
-                <span className="px-3 py-1.5 rounded-xl bg-violet-600/10 text-violet-400 border border-violet-500/20">
-                  {selectedMeeting.type}
-                </span>
-                <span>•</span>
-                <span>{formatTime(selectedMeeting.duration)}</span>
-              </div>
-
-              {/* SPEAKER TIME BREAKDOWN */}
-              {(() => {
-                const speakerMap: Record<string, number> = {};
-                (selectedMeeting.transcript || []).forEach(s => {
-                  const dur = (s.endTime || 0) - (s.startTime || 0);
-                  speakerMap[s.speaker] = (speakerMap[s.speaker] || 0) + Math.max(0, dur);
-                });
-                const entries = Object.entries(speakerMap).filter(([, d]) => d > 0);
-                if (entries.length < 2) return null;
-                const total = entries.reduce((s, [, d]) => s + d, 0);
-                const colors = ['bg-violet-500', 'bg-emerald-500', 'bg-amber-500', 'bg-fuchsia-500', 'bg-cyan-500', 'bg-rose-500'];
-                return (
-                  <div className="space-y-3">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Speaker Breakdown</p>
-                    <div className="flex rounded-xl overflow-hidden h-3">
-                      {entries.map(([speaker, dur], i) => (
-                        <div
-                          key={speaker}
-                          className={`${colors[i % colors.length]} transition-all`}
-                          style={{ width: `${(dur / total * 100).toFixed(1)}%` }}
-                          title={`${speaker}: ${Math.round(dur / total * 100)}%`}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-3">
-                      {entries.map(([speaker, dur], i) => (
-                        <div key={speaker} className="flex items-center gap-1.5">
-                          <span className={`w-2 h-2 rounded-full ${colors[i % colors.length]}`} />
-                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">{speaker} {Math.round(dur / total * 100)}%</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="space-y-4 max-h-[520px] overflow-y-auto pr-4">
-                <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Transcript <span className="text-violet-400 normal-case font-semibold">(click any line to edit)</span></p>
-                {selectedMeeting.transcript.length ? (
-                  selectedMeeting.transcript.map((s) => (
-                    <div
-                      key={s.id}
-                      className="p-5 rounded-[1.75rem] bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 hover:bg-violet-500/5 transition-all group"
-                    >
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-[10px] font-black uppercase text-violet-400 tracking-widest">{s.speaker}</span>
-                        <span className="text-[9px] font-mono text-slate-500">[{formatTime(s.startTime)}]</span>
-                      </div>
-                      <textarea
-                        key={`${s.id}_${s.text.length}`}
-                        defaultValue={s.text}
-                        rows={Math.max(1, Math.ceil(s.text.length / 80))}
-                        className="w-full bg-transparent text-sm md:text-base font-medium text-slate-700 dark:text-slate-300 leading-relaxed outline-none resize-none border-0 border-b border-transparent focus:border-violet-400 transition-colors"
-                        onBlur={(e) => {
-                          const newText = e.target.value;
-                          if (newText === s.text) return;
-                          // Capture the target meeting id explicitly so a late
-                          // blur can't write the edit onto a different meeting.
-                          const meetingId = selectedMeeting.id;
-                          const nextTranscript = selectedMeeting.transcript.map(seg =>
-                            seg.id === s.id ? { ...seg, text: newText } : seg
-                          );
-                          setMeetings(prev => prev.map(m => m.id === meetingId
-                            ? { ...m, transcript: nextTranscript, transcriptStored: true }
-                            : m
-                          ));
-                          // Persist the edit to durable blob storage (and the cloud copy).
-                          void saveTranscriptLocal(meetingId, nextTranscript).catch(() => {});
-                          if (firebaseUid) {
-                            void saveTranscriptToCloud(firebaseUid, meetingId, nextTranscript).catch(() => {});
-                          }
-                        }}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <div className="opacity-60 text-sm font-bold">No transcript found for this meeting.</div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="w-full lg:w-[400px] space-y-6">
-            <div className="p-8 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-violet-600/10 border border-violet-500/20 space-y-6 max-[360px]:space-y-4 shadow-2xl">
-              <div className="flex justify-between items-center">
-                <h3 className="text-xl font-black tracking-tighter">Summary.</h3>
-                <span
-                  className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${selectedMeeting.syncStatus === "cloud"
-                    ? "bg-violet-600 text-white"
-                    : "bg-slate-300 dark:bg-slate-500/20 text-slate-700 dark:text-slate-400"
-                    }`}
-                >
-                  {selectedMeeting.syncStatus === "cloud" ? "Synced" : "Offline"}
-                </span>
-              </div>
-
-              <ul className="space-y-3">
-                {(selectedMeeting.summary?.executiveSummary || ["Summary not available."]).slice(0, 6).map((s, i) => (
-                  <li key={i} className="text-sm font-bold text-slate-700 dark:text-slate-300 leading-relaxed flex items-start">
-                    <div className="w-2 h-2 rounded-full bg-violet-500 mt-1.5 mr-3 flex-shrink-0"></div>
-                    {s}
-                  </li>
-                ))}
-              </ul>
-
-              <div className="space-y-3">
-                <button
-                  onClick={playRecap}
-                  disabled={recapLoading || recapCoolingDown}
-                  className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all disabled:opacity-50"
-                >
-                  {recapLoading
-                    ? "AI brief processing..."
-                    : recapCoolingDown
-                      ? `AI brief cooldown (${recapCooldownRemaining}s)`
-                      : "Play AI Brief"}
-                </button>
-                {(recapLoading || recapCoolingDown) && (
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {recapLoading
-                      ? "Synthesizing your voice recap. Please wait for completion."
-                      : `To prevent duplicate synthesis requests, wait ${recapCooldownRemaining}s before triggering again.`}
-                  </p>
-                )}
-
-                {recapAudioUrl && (
-                  <div className="flex flex-wrap gap-3 items-center">
-                    <button
-                      onClick={toggleRecapPlayback}
-                      className="px-4 py-2 rounded-2xl border border-slate-200 dark:border-white/10 font-black text-[10px] uppercase tracking-widest"
-                    >
-                      {isRecapPlaying ? "Pause" : "Play"}
-                    </button>
-                    <button
-                      onClick={() => seekRecap(-10)}
-                      className="px-4 py-2 rounded-2xl border border-slate-200 dark:border-white/10 font-black text-[10px] uppercase tracking-widest"
-                    >
-                      Rewind 10s
-                    </button>
-                    <button
-                      onClick={() => seekRecap(10)}
-                      className="px-4 py-2 rounded-2xl border border-slate-200 dark:border-white/10 font-black text-[10px] uppercase tracking-widest"
-                    >
-                      Forward 10s
-                    </button>
-                    <button
-                      onClick={stopRecapPlayback}
-                      className="px-4 py-2 rounded-2xl border border-slate-200 dark:border-white/10 font-black text-[10px] uppercase tracking-widest"
-                    >
-                      Stop
-                    </button>
-                    <button
-                      onClick={() => {
-                        const blob = recapWavBlobRef.current;
-                        if (!blob) return;
-                        const a = document.createElement("a");
-                        a.href = URL.createObjectURL(blob);
-                        const title = selectedMeeting?.title?.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "meeting";
-                        a.download = `${title}_brief.wav`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        showToast("Brief downloaded");
-                      }}
-                      className="px-4 py-2 rounded-2xl border border-violet-400/30 bg-violet-500/10 text-violet-400 font-black text-[10px] uppercase tracking-widest hover:bg-violet-500/20 transition-all"
-                    >
-                      Download
-                    </button>
-                    {typeof navigator.share === "function" && (
-                      <button
-                        onClick={async () => {
-                          const blob = recapWavBlobRef.current;
-                          if (!blob) return;
-                          const title = selectedMeeting?.title || "Meeting Brief";
-                          const file = new File([blob], `${title.replace(/[^a-zA-Z0-9 ]/g, "").trim()}_brief.wav`, { type: "audio/wav" });
-                          try {
-                            await navigator.share({ files: [file], title: `${title} - AI Brief` });
-                          } catch (err) {
-                            if ((err as Error)?.name !== "AbortError") showToast("Share cancelled", "info");
-                          }
-                        }}
-                        className="px-4 py-2 rounded-2xl border border-violet-400/30 bg-violet-500/10 text-violet-400 font-black text-[10px] uppercase tracking-widest hover:bg-violet-500/20 transition-all"
-                      >
-                        Share
-                      </button>
-                    )}
-                    <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
-                      {recapDuration
-                        ? `${formatTime(audioRef.current?.currentTime || 0)} / ${formatTime(recapDuration)}`
-                        : "Ready"}
-                    </span>
-                  </div>
-                )}
-
-                <audio ref={audioRef} className="sr-only" />
-              </div>
-            </div>
-
-            <div className="p-7 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 space-y-3 shadow-lg">
-              <button
-                className="w-full p-4 text-left text-[11px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 hover:text-violet-500 dark:hover:text-white hover:bg-violet-50 dark:hover:bg-white/5 rounded-2xl transition-all"
-                onClick={async () => {
-                  try {
-                    const draft = await generateEmailDraft(selectedMeeting);
-                    await navigator.clipboard.writeText(draft);
-                    showToast("Draft Copied");
-                  } catch {
-                    showToast("Email draft failed", "info");
-                  }
-                }}
-              >
-                Email Follow-up
-              </button>
-
-              <button
-                className="w-full p-4 text-left text-[11px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 hover:text-violet-500 dark:hover:text-white hover:bg-violet-50 dark:hover:bg-white/5 rounded-2xl transition-all"
-                onClick={() => downloadAudio(selectedMeeting)}
-              >
-                Download Audio
-              </button>
-
-              <button
-                className="w-full p-4 text-left text-[11px] font-black uppercase tracking-widest text-violet-500 hover:text-white hover:bg-violet-600 dark:hover:bg-violet-600/20 rounded-2xl transition-all"
-                onClick={() => syncToCloud(selectedMeeting.id)}
-              >
-                Backup to Cloud
-              </button>
-
-              <button
-                className="w-full p-4 text-left text-[11px] font-black uppercase tracking-widest text-green-600 hover:text-white hover:bg-green-600 dark:hover:bg-green-600/20 rounded-2xl transition-all"
-                onClick={() => {
-                  const text = formatMeetingForWhatsApp(selectedMeeting);
-                  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
-                }}
-              >
-                Share to WhatsApp
-              </button>
-            </div>
-
-            {/* ── Integrations panel ── */}
-            <IntegrationPanel meeting={selectedMeeting} />
-
-          </div>
-        </div>
+        <DetailsView audioRef={audioRef} downloadAudio={downloadAudio} firebaseUid={firebaseUid} formatMeetingForWhatsApp={formatMeetingForWhatsApp} formatRecordedAt={formatRecordedAt} formatTime={formatTime} isRecapPlaying={isRecapPlaying} playRecap={playRecap} recapAudioUrl={recapAudioUrl} recapCooldownRemaining={recapCooldownRemaining} recapCoolingDown={recapCoolingDown} recapDuration={recapDuration} recapLoading={recapLoading} recapWavBlobRef={recapWavBlobRef} seekRecap={seekRecap} selectedMeeting={selectedMeeting} setMeetings={setMeetings} setView={setView} showToast={showToast} stopRecapPlayback={stopRecapPlayback} syncToCloud={syncToCloud} toggleRecapPlayback={toggleRecapPlayback} />
       )}
 
       {/* INTEGRATIONS */}
       {view === "integrations" && (
-        <div className="max-w-5xl mx-auto space-y-6 md:space-y-8">
-          <header className="space-y-2">
-            <h1 className="font-tech-display text-4xl max-[360px]:text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-tight leading-[0.95] uppercase">Integrations.</h1>
-            <p className="font-tech-label text-slate-500 font-black uppercase tracking-[0.2em] text-[10px]">
-              Bridge your notes to your workflow.
-            </p>
-          </header>
-
-          <div className="space-y-4 md:space-y-5">
-            <div className="flex flex-col gap-1">
-              <p className="font-tech-label text-[9px] font-black uppercase tracking-[0.32em] text-violet-400">Calendar connectors</p>
-              <p className="text-sm md:text-[15px] text-slate-300 font-semibold max-w-3xl">
-                Keep Auto-Record armed by authorizing Google or Microsoft calendars. We only read upcoming meetings.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
-              {calendarProviders.map((provider) => (
-                <div
-                  key={provider.id}
-                  className="p-5 md:p-6 rounded-3xl bg-slate-950/95 border border-white/10 shadow-[0_30px_60px_-35px_rgba(0,0,0,0.9)] space-y-4 flex flex-col justify-between"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="text-2xl">{provider.icon}</div>
-                        <h3 className="font-tech-display text-lg md:text-xl font-black text-white">{provider.name}</h3>
-                      </div>
-                      <span
-                        className={`font-tech-label text-[8px] font-black uppercase tracking-[0.28em] ${provider.connected ? "text-emerald-400" : "text-slate-500"
-                          }`}
-                      >
-                        {provider.connected ? "Connected" : "Disconnected"}
-                      </span>
-                    </div>
-                    <p className="text-slate-300 text-sm font-semibold leading-relaxed">
-                      {provider.description}
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={() => startOAuth(provider.id as "google" | "microsoft")}
-                    className={`w-full py-3 rounded-xl font-tech-label font-black text-[10px] uppercase tracking-[0.2em] transition-all ${provider.connected
-                      ? "bg-gradient-to-r from-slate-800 to-slate-950 text-white shadow-lg"
-                      : "bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-xl hover:from-violet-600 hover:to-purple-600"
-                      }`}
-                  >
-                    {provider.connected ? "Refresh connection" : "Connect"}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
-            {integrations.map((int) => (
-              <div
-                key={int.id}
-                className="p-5 md:p-6 rounded-3xl bg-slate-950/95 border border-white/10 shadow-[0_35px_70px_-40px_rgba(0,0,0,0.9)] space-y-4 relative group"
-              >
-                <div className="flex justify-between items-center">
-                  <div className="text-2xl">{int.icon}</div>
-                  <span
-                    className={`font-tech-label px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-[0.2em] ${int.connected ? "bg-emerald-500 text-white" : "bg-slate-800 text-slate-400"
-                      }`}
-                  >
-                    {int.connected ? "Connected" : "Available"}
-                  </span>
-                </div>
-
-                <h3 className="font-tech-display text-xl font-black text-white">{int.name}</h3>
-                <p className="text-slate-300 font-semibold text-sm leading-relaxed">
-                  Link {int.name} to export future summaries and action items.
-                </p>
-
-                <button
-                  onClick={() => {
-                    setIntegrations((prev) => prev.map((i) => (i.id === int.id ? { ...i, connected: !i.connected } : i)));
-                    showToast(`${int.name} ${!int.connected ? "Linked" : "Unlinked"}`);
-                  }}
-                  className={`w-full py-3 rounded-xl font-tech-label font-black text-[10px] uppercase tracking-[0.2em] transition-all ${int.connected
-                    ? "bg-slate-900 text-white shadow-lg border border-white/10"
-                    : "bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-xl hover:from-violet-600 hover:to-purple-600"
-                    }`}
-                >
-                  {int.connected ? "Disconnect" : "Connect Link"}
-                </button>
-
-                <Tooltip text={`Manage ${int.name}`} />
-              </div>
-            ))}
-          </div>
-        </div>
+        <IntegrationsView calendarProviders={calendarProviders} integrations={integrations} setIntegrations={setIntegrations} showToast={showToast} startOAuth={startOAuth} Tooltip={Tooltip} />
       )}
 
       {/* HELP */}
       {view === "help" && (
-        <div className="max-w-7xl mx-auto space-y-10 max-[360px]:space-y-6">
-          <header className="space-y-3">
-            <h1 className="font-tech-display text-5xl max-[360px]:text-3xl md:text-7xl font-black tracking-tighter">Support.</h1>
-            <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">Knowledge base & assistance.</p>
-          </header>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              { id: "p1", title: "Local-First", items: ["How does IndexedDB work?", "Data encryption methods", "Exporting my audio"], icon: "🛡️" },
-              { id: "p2", title: "Neural Models", items: ["Tuning accent sensitivity", "Nigerian Patois tips", "UK Dialect optimization"], icon: "🎙️" },
-              { id: "p3", title: "Cloud Sync", items: ["Data encryption methods", "Exporting my audio", "How does IndexedDB work?"], icon: "☁️" },
-            ].map((cat) => (
-              <div
-                key={cat.id}
-                className="p-8 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 space-y-6 max-[360px]:space-y-4 shadow-lg"
-              >
-                <div className="text-3xl">{cat.icon}</div>
-                <h3 className="text-lg font-black">{cat.title}</h3>
-
-                <ul className="space-y-3">
-                  {cat.items.map((item) => (
-                    <li
-                      key={item}
-                      onClick={() => setActiveArticle(HELP_ARTICLES[item] || null)}
-                      className="group relative text-slate-500 dark:text-slate-400 font-bold hover:text-violet-500 dark:hover:text-violet-400 transition-colors cursor-pointer text-sm flex items-center"
-                    >
-                      <span className="mr-3 text-violet-400">→</span>
-                      {item}
-                      <Tooltip text="Read" />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-
-          <div className="p-10 max-[360px]:p-5 md:p-12 rounded-[3rem] max-[360px]:rounded-2xl bg-violet-600 flex flex-col md:flex-row items-center justify-between gap-8 max-[360px]:gap-4 text-white shadow-2xl">
-            <div className="space-y-3 max-w-lg text-center md:text-left">
-              <h2 className="font-tech-display text-3xl max-[360px]:text-2xl md:text-4xl font-black tracking-tighter">Neural Support.</h2>
-              <p className="text-base font-bold opacity-80">Ask anything about the app and workflow.</p>
-            </div>
-            <button
-              onClick={() => setIsSupportOpen(true)}
-              className="bg-white text-violet-500 px-8 max-[360px]:px-5 py-4 max-[360px]:py-3 rounded-full font-black text-base max-[360px]:text-sm shadow-2xl hover:scale-105 active:scale-95 transition-all"
-            >
-              Engage AI Support
-            </button>
-          </div>
-        </div>
+        <HelpView HELP_ARTICLES={HELP_ARTICLES} setActiveArticle={setActiveArticle} setIsSupportOpen={setIsSupportOpen} Tooltip={Tooltip} />
       )}
 
       {/* ANALYTICS */}
       {view === "analytics" && (
-        <div className="max-w-6xl mx-auto space-y-6 md:space-y-8">
-          <div className="overflow-hidden rounded-3xl md:rounded-[2.5rem] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border border-white/10 shadow-[0_55px_110px_-50px_rgba(15,23,42,0.95)] p-5 sm:p-6 md:p-8 space-y-6 md:space-y-7">
-            <div className="space-y-2 max-w-2xl">
-              <p className="font-tech-label text-[9px] font-black uppercase tracking-[0.3em] text-violet-400">Neural insights</p>
-              <h1 className="font-tech-display text-4xl max-[360px]:text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight text-white">Analytics.</h1>
-              <p className="text-slate-300 text-sm md:text-[15px]">
-                Deep metrics for every transcript, summary, and auto-listen engagement. Refresh to pull the latest backend telemetry.
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-3 md:gap-4">
-              {[
-                { label: "Meetings", value: String(meetings.length), sub: "Stored locally" },
-                { label: "Local Cache", value: String(personalMeetings.length), sub: "Ready" },
-                { label: "Cloud Sync", value: String(cloudMeetings.length), sub: "Mirrored" },
-                { label: "Accent Mode", value: accentMode.toUpperCase(), sub: "Preference" },
-              ].map((summary) => (
-                <div
-                  key={summary.label}
-                  className="flex flex-col rounded-2xl bg-white/5 border border-white/10 p-4 md:p-5 backdrop-blur-3xl shadow-lg space-y-1.5"
-                >
-                  <p className="font-tech-label text-[8px] md:text-[9px] font-black uppercase tracking-[0.25em] text-slate-400">{summary.label}</p>
-                  <p className="font-tech-display text-2xl md:text-3xl font-black text-white leading-none">{summary.value}</p>
-                  <p className="font-tech-label text-[9px] md:text-[10px] uppercase tracking-[0.18em] text-slate-400">{summary.sub}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="space-y-4 md:space-y-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="font-tech-label text-[9px] font-black uppercase tracking-[0.3em] text-violet-400">Backend telemetry</p>
-                <h2 className="font-tech-display text-2xl md:text-3xl font-black text-white">Gemini & Auto-Record</h2>
-              </div>
-              <button
-                onClick={() => fetchAnalytics()}
-                className="w-full sm:w-auto px-4 py-2 rounded-full border border-violet-500 text-violet-400 font-tech-label text-[9px] font-black uppercase tracking-[0.22em] transition hover:bg-violet-500 hover:text-white"
-              >
-                Refresh
-              </button>
-            </div>
-            {analyticsLoading ? (
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-5 shadow-xl">
-                <p className="text-sm font-semibold text-slate-400">Loading backend metrics…</p>
-              </div>
-            ) : analyticsError ? (
-              <div className="rounded-2xl border border-red-400/40 bg-red-500/10 p-4 md:p-5 shadow-xl">
-                <p className="text-sm font-semibold text-red-400">Error: {analyticsError}</p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                  {analyticsMetricList.map((metric) => {
-                    const stats = analyticsMetrics?.endpoints?.[metric.key];
-                    return (
-                      <div
-                        key={metric.key}
-                        className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-5 shadow-xl space-y-1.5 backdrop-blur-3xl"
-                      >
-                        <p className="font-tech-label text-[8px] md:text-[9px] font-black uppercase tracking-[0.25em] text-slate-400">{metric.label}</p>
-                        <p className="font-tech-display text-2xl md:text-3xl font-black text-white leading-none">{stats?.count ?? 0}</p>
-                        <p className="font-tech-label text-[9px] md:text-[10px] uppercase tracking-[0.18em] text-slate-400">
-                          Avg {stats?.averageDurationMs ?? "—"} ms • {stats?.errors ?? 0} errors
-                        </p>
-                        <div className="h-1.5 rounded-full bg-white/10">
-                          <div
-                            className={`h-full rounded-full bg-gradient-to-r ${metric.accent}`}
-                            style={{ width: `${Math.min(stats?.errorRate ?? 0, 100)}%` }}
-                          />
-                        </div>
-                        {stats?.lastError && (
-                          <p className="font-tech-label text-[8px] uppercase tracking-[0.22em] text-rose-400">Last error logged</p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
-                  <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-violet-600/40 to-purple-600/30 p-4 md:p-5 shadow-2xl space-y-1.5">
-                    <p className="font-tech-label text-[8px] font-black uppercase tracking-[0.24em] text-violet-100">Calendar syncs</p>
-                    <p className="font-tech-display text-3xl md:text-4xl font-black text-white leading-none">{analyticsMetrics?.autoListen.calendarSyncs ?? 0}</p>
-                    <p className="font-tech-label text-[9px] uppercase tracking-[0.18em] text-white/70">
-                      Errors: {analyticsMetrics?.autoListen.calendarErrors ?? 0}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-emerald-500/40 to-lime-500/30 p-4 md:p-5 shadow-2xl space-y-1.5">
-                    <p className="font-tech-label text-[8px] font-black uppercase tracking-[0.24em] text-emerald-100">Auto-record tweaks</p>
-                    <p className="font-tech-display text-3xl md:text-4xl font-black text-white leading-none">{analyticsMetrics?.autoListen.toggles ?? 0}</p>
-                    <p className="font-tech-label text-[9px] uppercase tracking-[0.18em] text-white/80">
-                      Last saved: {analyticsMetrics?.autoListen.lastUpdated ? new Date(analyticsMetrics.autoListen.lastUpdated).toLocaleString() : "—"}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800/80 to-slate-900 p-4 md:p-5 shadow-2xl space-y-1.5">
-                    <p className="font-tech-label text-[8px] font-black uppercase tracking-[0.24em] text-slate-200">Heartbeat</p>
-                    <p className="font-tech-display text-3xl md:text-4xl font-black text-white leading-none">{analyticsMetrics?.timestamp ? "Live" : "Idle"}</p>
-                    <p className="font-tech-label text-[9px] uppercase tracking-[0.18em] text-white/70">
-                      {analyticsMetrics?.timestamp ? new Date(analyticsMetrics.timestamp).toLocaleTimeString() : "No data yet"}
-                    </p>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <AnalyticsView accentMode={accentMode} analyticsError={analyticsError} analyticsLoading={analyticsLoading} analyticsMetricList={analyticsMetricList} analyticsMetrics={analyticsMetrics} cloudMeetings={cloudMeetings} fetchAnalytics={fetchAnalytics} meetings={meetings} personalMeetings={personalMeetings} />
       )}
 
       {/* SETTINGS */}
       {view === "settings" && (
-        <div className="max-w-4xl mx-auto space-y-10 max-[360px]:space-y-6">
-          <header className="space-y-3">
-            <h1 className="font-tech-display text-5xl max-[360px]:text-3xl md:text-7xl font-black tracking-tighter uppercase">Config.</h1>
-            <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">Preferences & local reset.</p>
-          </header>
-
-          <div className="p-8 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/5 space-y-8 max-[360px]:space-y-5 shadow-xl">
-            <div className="space-y-4">
-              <h3 className="text-[10px] font-black uppercase text-violet-400 tracking-widest border-b border-slate-200 dark:border-white/5 pb-3">
-                Recording Defaults
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="space-y-2">
-                  <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-4">Accent</label>
-                  <select
-                    value={accentMode}
-                    onChange={(e) => setAccentMode(e.target.value as any)}
-                    className="w-full bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-white border-none rounded-2xl p-4 text-[11px] font-black uppercase tracking-widest outline-none focus:ring-1 ring-violet-500"
-                  >
-                    <option value="standard">Standard</option>
-                    <option value="uk">UK English</option>
-                    <option value="nigerian">Nigerian Patois</option>
-                    <option value="ghanaian">Ghanaian English</option>
-                    <option value="southafrican">South African</option>
-                    <option value="kenyan">Kenyan / Swahili</option>
-                  </select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-4">
-                    Gate Sensitivity: {gateSensitivity}%
-                  </label>
-                  <div className="pt-3">
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={gateSensitivity}
-                      onChange={(e) => setGateSensitivity(parseInt(e.target.value, 10))}
-                      className="w-full h-1 bg-slate-300 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <h3 className="text-[10px] font-black uppercase text-violet-400 tracking-widest border-b border-slate-200 dark:border-white/5 pb-3">
-                Auto-Record
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="p-5 rounded-[2rem] bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10">
-                  <div className="flex items-start justify-between gap-6">
-                    <div className="space-y-2">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Enable</p>
-                      <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                        Show a banner shortly before a scheduled meeting starts.
-                      </p>
-                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-relaxed">
-                        MVP: this doesn’t auto-capture system audio. It prompts you to start recording (one click).
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => setAutoListenEnabled((v) => !v)}
-                      className={`w-14 h-8 rounded-full border transition-all relative ${autoListenEnabled
-                        ? "bg-violet-600 border-violet-500"
-                        : "bg-slate-200 dark:bg-white/10 border-slate-300 dark:border-white/10"
-                        }`}
-                      aria-pressed={autoListenEnabled}
-                    >
-                      <span
-                        className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${autoListenEnabled ? "translate-x-6" : "translate-x-0"
-                          }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-[2rem] bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-3">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Lead time</p>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-sm font-black text-slate-900 dark:text-white">
-                      {autoListenLeadMinutes} min
-                    </span>
-                    <button
-                      onClick={() => {
-                        if (!autoListenEnabled) setAutoListenEnabled(true);
-                        void loadUpcomingEvents();
-                        showToast("Syncing calendar…", "info");
-                      }}
-                      className="px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10"
-                    >
-                      Sync Now
-                    </button>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={10}
-                    value={autoListenLeadMinutes}
-                    onChange={(e) => setAutoListenLeadMinutes(parseInt(e.target.value, 10))}
-                    className="w-full h-1 bg-slate-300 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500"
-                  />
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    We’ll nudge you when a meeting starts soon.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 flex flex-col sm:flex-row justify-end gap-4">
-              <button
-                onClick={() => {
-                  localStorage.clear();
-                  window.location.reload();
-                }}
-                className="px-7 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest text-red-600 border border-red-200 hover:bg-red-50 dark:hover:bg-red-500/10"
-              >
-                Factory Reset
-              </button>
-
-              <button
-                onClick={() => showToast("Changes Saved")}
-                className="bg-violet-600 text-white px-10 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl hover:bg-violet-700"
-              >
-                Save Protocol
-              </button>
-            </div>
-          </div>
-        </div>
+        <SettingsView accentMode={accentMode} autoListenEnabled={autoListenEnabled} autoListenLeadMinutes={autoListenLeadMinutes} gateSensitivity={gateSensitivity} loadUpcomingEvents={loadUpcomingEvents} setAccentMode={setAccentMode} setAutoListenEnabled={setAutoListenEnabled} setAutoListenLeadMinutes={setAutoListenLeadMinutes} setGateSensitivity={setGateSensitivity} showToast={showToast} />
       )}
 
       {/* MODALS */}
       {activeArticle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md">
+        <FeatureDialog label="Help article" onClose={()=>setActiveArticle(null)}>
           <div className="max-w-xl w-full p-8 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-3xl space-y-5 relative">
             <button onClick={() => setActiveArticle(null)} className="absolute top-6 right-7 text-slate-500 hover:text-violet-400 font-black">
               ✕
             </button>
             <h2 className="text-2xl font-black text-violet-400">{activeArticle.title}</h2>
             <p className="text-base leading-relaxed text-slate-700 dark:text-slate-300 font-medium">{activeArticle.content}</p>
-            <button
+            <button aria-label="Close help article"
               onClick={() => setActiveArticle(null)}
               className="bg-violet-600 text-white px-7 py-3 rounded-xl font-black text-xs uppercase tracking-widest"
             >
               Acknowledge
             </button>
           </div>
-        </div>
+        </FeatureDialog>
       )}
 
       {enterpriseDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md">
+        <FeatureDialog label="Shared meeting" onClose={()=>setEnterpriseDetail(null)}>
           <div className="max-w-xl w-full max-h-[80vh] overflow-y-auto p-8 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-3xl space-y-5 relative">
-            <button
+            <button aria-label="Close shared meeting"
               onClick={() => setEnterpriseDetail(null)}
               className="absolute top-6 right-7 text-slate-500 hover:text-violet-400 font-black"
             >
@@ -5021,20 +2811,20 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
               </button>
             </div>
           </div>
-        </div>
+        </FeatureDialog>
       )}
 
       {isSupportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/90 backdrop-blur-2xl">
+        <FeatureDialog label="App support" onClose={()=>setIsSupportOpen(false)}>
           <div className="max-w-3xl w-full h-[75vh] max-[360px]:h-[80vh] flex flex-col p-7 max-[360px]:p-4 rounded-[2.5rem] max-[360px]:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-3xl relative">
-            <button
+            <button aria-label="Close app support"
               onClick={() => setIsSupportOpen(false)}
               className="absolute top-6 right-7 text-slate-500 hover:text-violet-400 font-black"
             >
               ✕
             </button>
 
-            <h2 className="text-2xl font-black mb-6">Neural Support</h2>
+            <h2 className="text-2xl font-black mb-6">App support</h2>
 
             <div className="flex-1 overflow-y-auto space-y-3 mb-5 pr-2">
               {supportChat.map((m, i) => (
@@ -5057,18 +2847,18 @@ const App: React.FC<AppProps> = ({ accountLabel, onSignOut, isAuthBusy = false, 
                 value={supportInput}
                 onChange={(e) => setSupportInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSupportSend()}
-                placeholder="Ask a protocol engineer..."
+                aria-label="Question for app support" placeholder="Ask about ScribeAI..."
                 className="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-white text-xs font-bold pl-2"
               />
               <button
                 onClick={handleSupportSend}
                 className="bg-violet-600 px-6 py-3 rounded-xl font-black text-[9px] uppercase tracking-widest text-white shadow-lg"
               >
-                Engage
+                Send message
               </button>
             </div>
           </div>
-        </div>
+        </FeatureDialog>
       )}
 
       {/* ── TEAM WORKSPACE ──────────────────────────────────────────────── */}

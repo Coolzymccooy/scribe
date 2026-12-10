@@ -1,0 +1,33 @@
+{
+  "baseline": "4b9f7f0929eec4e504589abae4c3ae307130041c",
+  "hashes": {
+    "getAudioBlobWithCloudFallback": "2564870cb0e92b6868763c6db4f8884948e910778dc85b463159299839dd9719",
+    "recoverSession": "b559cef10e659aea96e7fa2e2b7cc64d6122610aef7badc9e873d1742fdc318b",
+    "discardRecoverySession": "386e62df1d26ec3af842eeca08c1b1799a67817c726b878bfedd8441090d3a3d",
+    "clearDisplayStream": "9295b266c3a79430d203f59b3269a58d58a52262c0b6b0f025451aa310e425eb",
+    "refreshAudioInputs": "4c48227e407d30a8072a835bda201ce11379c30b2e7b5a97dccefad5945e07a5",
+    "requestMicStream": "64582056d8a8665e1335d865e524d44518b274781815e608cdabccbf2aa4a450",
+    "startDiagnostics": "3f94fd5f33759ddb57dd310102f6f7958ece0abd9309adbdd2d547565f0f0d00",
+    "stopDiagnostics": "e62fa3e4eb3444597cc63a405b3277a742ae3d53b2fc0cff97cce67d82f223da",
+    "cleanupRecordingResources": "0e6141198a3e0d43974158dc86fef5adf3b838f084566677d07c9ac583691072",
+    "loadUpcomingEvents": "a9e6dc5b065c05d0aa2ddaea93ac6a1101ff299237b87740eb4d0fa37c2e6bdc",
+    "startOAuth": "2ff298be42bf3ec7cd210fd27a156e15e9bfc5588f59b52bbdfc1003c4d63868",
+    "syncToCloud": "cac967bdb9228ff99df1f89ac0d7f63c001b01ec4eb61443a1f76de1f2f590cb",
+    "downloadAudio": "f695a75431d0023dddbd4207da48dab4ad478fcfe27224f2f399eb4fc6102fd2",
+    "handleSupportSend": "d4541f44e733439e2cfc0a76ccabfc380656a57f4f150445a7479e03703cb081",
+    "createPendingRecording": "a28baf803465f398ecb31e858b3f3ea3a4426b872f2284c054b9811f861ae332",
+    "waitForProcessingJobCompletion": "5951fa1f2e741009339b20940a66e32bcd840c3737d7068cf3d19ae0bd122c93",
+    "processRecording": "f70ff70b311a96a81a4ac33002fad1f932606149fa7efc847676010accf41aad",
+    "startProcessingForAudio": "5cde2df62902baf3c4857e54552997177a5b5cba1c9eb399fb188e53dce092d1",
+    "retryRecording": "ee931e910031f559229dfd5c5602d7754b0309af483d9cf3ea559da82777f93b",
+    "runAutoRetryScan": "e957427f33d17587906344b038a991137d4e5dcacf3a11d90a9060996bb1b656",
+    "startRecording": "9102d73b5d4d174d485ea0cbb991863e8785e151e53137f973d70fb9eb7a578d",
+    "stopRecording": "5a2283e4612073296f34c7b8e6023017e90232b4105b1f9da44b3beaa2d90626",
+    "handleUploadAudio": "f7a378ebebfb82c099467fb3b4a80e51b6bdf4fa1d86d2bc764a870f7bb47ac7",
+    "handleShareMeetingAudio": "f1b2d8fe40e4442ad56fc44d60cf25982b3ca52c26261eb82d65fac9cd4caeed",
+    "playRecap": "faa663b940208f8ddb6922d2a76e26f378493cc05bba68790512c214f4a63849",
+    "toggleRecapPlayback": "5fceee797ab115e0d35e0d0044a96287403fe7573de94079c2096063d81466a7",
+    "stopRecapPlayback": "e993a1d82295713dabe004596023196eead1f6f5847aeb1caf578080fe058175",
+    "seekRecap": "c460e49f5d18690794a39d19d78f3fccffbdc927bd36f71b0b53d47683894871"
+  }
+}

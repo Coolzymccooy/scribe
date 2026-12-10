@@ -152,3 +152,5 @@ export interface AnalyticsPayload {
   };
   timestamp?: number;
 }
+
+export type AccentMode = "standard" | "uk" | "nigerian" | "ghanaian" | "southafrican" | "kenyan";

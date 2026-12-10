@@ -1,0 +1,10 @@
+{
+  "reason": "Intentional P1 durability corrections; historical baseline unchanged. Real-IDB behavior proof: phase3-durability/recovery-results.json, not these source guards.",
+  "hashes": {
+    "recoverSession": "daa743a3397e41a9bba34fb6fd55ecfaea63d94ef26371d661dcb8525c462cb5",
+    "createPendingRecording": "a00c8078df493857058f2c37aa2c3f0dc290f846587c219772dea7a245258a64",
+    "processRecording": "ee2e8f774a7b5f6f16983521de0ab9faeb26796b5fa815a82af672eed3924daa",
+    "persistAndProcessUpload": "5d8b6db3bcbe2076fe0002e48675a0ab0606aa9a911d44de9a87aa57424cd79f",
+    "handleUploadAudio": "a8557e786a4b5d591a929158a49d82e4eb698287235b6c5a1029b15c02ea6674"
+  }
+}

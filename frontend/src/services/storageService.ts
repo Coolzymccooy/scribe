@@ -87,13 +87,21 @@ export const initDB = (): Promise<IDBDatabase> => {
   });
 };
 
+// Request success precedes commit and can still be rolled back (quota/abort).
+const committed = (tx: IDBTransaction): Promise<void> => new Promise((resolve, reject) => {
+  tx.oncomplete = () => resolve();
+  tx.onabort = () => reject(tx.error || new DOMException('Storage transaction aborted', 'AbortError'));
+  tx.onerror = () => reject(tx.error || new Error('Storage transaction failed'));
+});
+
 export const saveAudioBlob = async (key: string, blob: Blob): Promise<void> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
+    void committed(transaction).then(resolve, reject);
     const store = transaction.objectStore(STORE_NAME);
     const request = store.put(blob, key);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -113,9 +121,10 @@ export const deleteAudioBlob = async (key: string): Promise<void> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
+    void committed(transaction).then(resolve, reject);
     const store = transaction.objectStore(STORE_NAME);
     const request = store.delete(key);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -154,7 +163,7 @@ const clearLegacySession = async (db: IDBDatabase, sessionId: string): Promise<v
     const tx = db.transaction(LEGACY_CHUNKS_STORE_NAME, 'readwrite');
     const store = tx.objectStore(LEGACY_CHUNKS_STORE_NAME);
     const req = store.delete(sessionId);
-    req.onsuccess = () => resolve();
+    void committed(tx).then(resolve, reject);
     req.onerror = () => reject(req.error);
   });
 };
@@ -168,6 +177,7 @@ export const appendAudioChunk = async (sessionId: string, chunk: Blob): Promise<
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(CHUNKS_STORE_NAME, 'readwrite');
+    void committed(transaction).then(resolve, reject);
     const store = transaction.objectStore(CHUNKS_STORE_NAME);
     const request = store.add({
       sessionId,
@@ -175,7 +185,7 @@ export const appendAudioChunk = async (sessionId: string, chunk: Blob): Promise<
       chunk,
     } satisfies ChunkRecord);
 
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -220,6 +230,7 @@ export const clearAudioChunks = async (sessionId: string): Promise<void> => {
 
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(CHUNKS_STORE_NAME, 'readwrite');
+    void committed(transaction).then(resolve, reject);
     const store = transaction.objectStore(CHUNKS_STORE_NAME);
     const index = store.index('sessionId');
     const request = index.openCursor(IDBKeyRange.only(sessionId));
@@ -227,7 +238,6 @@ export const clearAudioChunks = async (sessionId: string): Promise<void> => {
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) {
-        resolve();
         return;
       }
 
@@ -278,6 +288,7 @@ export const saveRecapAudio = async (meetingId: string, audioBase64: string, sum
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RECAP_CACHE_STORE, 'readwrite');
+    void committed(tx).then(resolve, reject);
     const store = tx.objectStore(RECAP_CACHE_STORE);
     const request = store.put({
       meetingId,
@@ -285,7 +296,7 @@ export const saveRecapAudio = async (meetingId: string, audioBase64: string, sum
       summaryHash,
       createdAt: Date.now(),
     } satisfies RecapCacheRecord);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -305,9 +316,10 @@ export const deleteRecapAudio = async (meetingId: string): Promise<void> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RECAP_CACHE_STORE, 'readwrite');
+    void committed(tx).then(resolve, reject);
     const store = tx.objectStore(RECAP_CACHE_STORE);
     const request = store.delete(meetingId);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -327,9 +339,10 @@ export const saveTranscriptLocal = async (
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(TRANSCRIPTS_STORE, 'readwrite');
+    void committed(tx).then(resolve, reject);
     const store = tx.objectStore(TRANSCRIPTS_STORE);
     const request = store.put(transcript, meetingId);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };
@@ -354,9 +367,10 @@ export const deleteTranscriptLocal = async (meetingId: string): Promise<void> =>
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(TRANSCRIPTS_STORE, 'readwrite');
+    void committed(tx).then(resolve, reject);
     const store = tx.objectStore(TRANSCRIPTS_STORE);
     const request = store.delete(meetingId);
-    request.onsuccess = () => resolve();
+
     request.onerror = () => reject(request.error);
   });
 };

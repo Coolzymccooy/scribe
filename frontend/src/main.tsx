@@ -1,6 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
+import "./premium.css";
+import "./phase2.css";
 import AppRoot from "./AppRoot";
 
 // Bootstraps the ScribeAI application. Using React 18's
